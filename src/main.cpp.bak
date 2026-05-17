@@ -1,0 +1,240 @@
+#include "tflite/interpreter.h"
+#include "tflite/kernels/register.h"
+#include "tflite/model.h"
+#include "audio_preprocessing/mfcc.hpp"
+#include "dr_wav/dr_wav.h" // For loading WAV files
+
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#include <string>
+#include <stdexcept>
+#include <iomanip>
+#include <samplerate.h>
+
+const std::string MODEL_PATH = "../data/models/multitask_resnet_babycry_int8.tflite";
+const std::string MEL_FILTERBANK_PATH = "../data/mel_filters/mel_filters.bin";
+const std::vector<std::string> CRY_CLASSES = {
+    "Belly Pain", // 0
+    "Burping",    // 1
+    "Discomfort", // 2
+    "Hungry",     // 3
+    "Tired"       // 4
+};
+
+enum class DectectionResult {
+    Noise = 0,
+    Cry = 1
+};
+
+enum class CryType {
+    BellyPain = 0,
+    Burping = 1,
+    Discomfort = 2,
+    Hungry = 3,
+    Tired = 4
+};
+
+std::vector<std::vector<float>> run_multi_task_inference(tflite::Interpreter* interpreter, const std::vector<float>& features) {
+    // 1. Get Input Tensor and Inject Data (Same as before)
+    int input_idx = interpreter->inputs()[0];
+    TfLiteTensor* input_tensor = interpreter->tensor(input_idx);
+
+    if (input_tensor->type == kTfLiteInt8) {
+        float scale = input_tensor->params.scale;
+        int zero_point = input_tensor->params.zero_point;
+        int8_t* input_data = interpreter->typed_input_tensor<int8_t>(0);
+
+        for (size_t i = 0; i < features.size(); ++i) {
+            float raw_quantized = std::round(features[i] / scale) + zero_point;
+            input_data[i] = static_cast<int8_t>(std::clamp(static_cast<int>(raw_quantized), -128, 127));
+        }
+    }
+
+    // 2. Run Inference
+    if (interpreter->Invoke() != kTfLiteOk) {
+        std::cerr << "Failed to invoke interpreter!" << std::endl;
+        return {};
+    }
+
+    // 3. NEW: Loop through ALL Output Tensors!
+    std::vector<std::vector<float>> all_task_results;
+    int num_output_tensors = interpreter->outputs().size();
+
+    for (int task_idx = 0; task_idx < num_output_tensors; ++task_idx) {
+        TfLiteTensor* output_tensor = interpreter->tensor(interpreter->outputs()[task_idx]);
+        std::vector<float> task_probabilities;
+
+        if (output_tensor->type == kTfLiteInt8) {
+            // Get the data pointer for THIS specific output tensor
+            int8_t* output_data = interpreter->typed_output_tensor<int8_t>(task_idx);
+            float scale = output_tensor->params.scale;
+            int zero_point = output_tensor->params.zero_point;
+            
+            // How many classes does this specific task output?
+            int num_classes = output_tensor->dims->data[output_tensor->dims->size - 1];
+            
+            for (int i = 0; i < num_classes; ++i) {
+                float prob = (output_data[i] - zero_point) * scale;
+                task_probabilities.push_back(prob);
+            }
+            
+            // Sigmoid safety check (if a task only outputs 1 node, calculate the inverse)
+            if (task_probabilities.size() == 1) {
+                float positive_prob = task_probabilities[0];
+                task_probabilities.clear();
+                task_probabilities.push_back(1.0f - positive_prob); // 0: Negative
+                task_probabilities.push_back(positive_prob);        // 1: Positive
+            }
+        }
+        
+        // Add this task's results to our master list
+        all_task_results.push_back(task_probabilities);
+    }
+
+    return all_task_results;
+}
+
+std::vector<float> load_wav_file(const std::string& filename, unsigned int& out_sampleRate) {
+    unsigned int channels;
+    drwav_uint64 totalPCMFrameCount;
+    float* pSampleData = drwav_open_file_and_read_pcm_frames_f32(filename.c_str(), &channels, &out_sampleRate, &totalPCMFrameCount, nullptr);
+    
+    if (pSampleData == NULL) {
+        std::cerr << "Failed to load WAV file!" << std::endl;
+        return {};
+    }
+    
+    std::vector<float> audio;
+    audio.reserve(totalPCMFrameCount);
+
+    // Safely Downmix Stereo to Mono (Exactly what Librosa does)
+    for (drwav_uint64 i = 0; i < totalPCMFrameCount; ++i) {
+        float sample = 0.0f;
+        for (unsigned int c = 0; c < channels; ++c) {
+            sample += pSampleData[i * channels + c];
+        }
+        audio.push_back(sample / channels);
+    }
+    
+    drwav_free(pSampleData, nullptr);
+    return audio;
+}
+
+// Safely resamples audio to 16000Hz
+std::vector<float> resample_audio(const std::vector<float>& input_audio, int input_sr, int target_sr = 16000) {
+    if (input_sr == target_sr) {
+        return input_audio; // No work needed!
+    }
+
+    std::cout << "Resampling from " << input_sr << "Hz to " << target_sr << "Hz..." << std::endl;
+
+    double ratio = (double)target_sr / (double)input_sr;
+    int estimated_output_frames = (int)(input_audio.size() * ratio) + 1;
+    
+    std::vector<float> output_audio(estimated_output_frames);
+
+    SRC_DATA src_data;
+    src_data.data_in = input_audio.data();
+    src_data.input_frames = input_audio.size();
+    src_data.data_out = output_audio.data();
+    src_data.output_frames = estimated_output_frames;
+    src_data.src_ratio = ratio;
+
+    // SRC_SINC_FASTEST provides great quality for ML with very low CPU usage
+    int error = src_simple(&src_data, SRC_SINC_FASTEST, 1); // 1 = Mono Channel
+
+    if (error) {
+        std::cerr << "Resampling Error: " << src_strerror(error) << std::endl;
+        return {};
+    }
+
+    // Shrink the vector to the exact number of frames generated
+    output_audio.resize(src_data.output_frames_gen);
+    return output_audio;
+}
+
+int main() {
+    std::cout << "--- Booting Infant Cry Detection System ---" << std::endl;
+
+    // --- PHASE 1: INITIALIZATION (Done strictly once) ---
+    
+    // Initialize DSP Engine
+    AudioPreprocessor dsp_engine({ .filterbank_path = MEL_FILTERBANK_PATH });
+
+    // Initialize TFLite Model
+    std::unique_ptr<tflite::FlatBufferModel> model = 
+        tflite::FlatBufferModel::BuildFromFile(MODEL_PATH.c_str());
+    
+    tflite::ops::builtin::BuiltinOpResolver resolver;
+    std::unique_ptr<tflite::Interpreter> interpreter;
+    tflite::InterpreterBuilder(*model, resolver)(&interpreter);
+    interpreter->AllocateTensors();
+
+    std::cout << "System Ready. Processing Audio..." << std::endl;
+
+    // --- PHASE 2: CONTINUOUS EXECUTION LOOP ---
+    
+    // (In a real scenario, this would be a while(true) loop pulling from I2S mic)
+unsigned int original_sr = 0;
+    std::vector<float> raw_audio = load_wav_file("../test_cry.wav", original_sr);
+    if (!raw_audio.empty()) {
+        // 1. Force the audio to 16kHz!
+        std::vector<float> audio_16k = resample_audio(raw_audio, original_sr, 16000);
+
+        // 2. Extract Features
+        std::vector<float> features = dsp_engine.extract_features(audio_16k);
+        std::vector<std::vector<float>> results = run_multi_task_inference(interpreter.get(), features);
+        for (size_t i = 0; i < results.size(); ++i) {
+            std::cout << "Task " << i << " Output: ";
+            for (float prob : results[i]) {
+                std::cout << std::fixed << std::setprecision(2) << (prob * 100.0f) << "% ";
+            }
+            std::cout << std::endl;
+        }
+
+        if (results.size() >= 2) {
+            // Task 0: Detection [0: Noise, 1: Cry]
+            float cry_probability = results[0][1]; 
+            
+            std::cout << "Detection Probability: " << std::fixed << std::setprecision(2) 
+                      << (cry_probability * 100.0f) << "%" << std::endl;
+
+            // Decision Gate
+            if (cry_probability > 0.85f) {
+                std::cout << "\n[ALERT] Infant Cry Detected in Vehicle!" << std::endl;
+                std::cout << "--- Diagnostics ---" << std::endl;
+                
+                // Task 1: Classification
+                int best_class_idx = 0;
+                float best_class_prob = 0.0f;
+
+                // Loop through the 5 classification outputs
+                for (size_t i = 0; i < results[1].size(); ++i) {
+                    if (i < CRY_CLASSES.size()) {
+                        float prob = results[1][i];
+                        
+                        // Print each class probability
+                        std::cout << CRY_CLASSES[i] << ": " << (prob * 100.0f) << "%" << std::endl;
+
+                        // Keep track of the highest probability
+                        if (prob > best_class_prob) {
+                            best_class_prob = prob;
+                            best_class_idx = i;
+                        }
+                    }
+                }
+
+                // Announce the primary diagnosis
+                std::cout << "\n>> PRIMARY CAUSE: " << CRY_CLASSES[best_class_idx] 
+                          << " (" << (best_class_prob * 100.0f) << "%) <<" << std::endl;
+
+            } else {
+                std::cout << "Status: Background Noise. Monitoring..." << std::endl;
+            }
+        }
+    }
+
+    return 0;
+}

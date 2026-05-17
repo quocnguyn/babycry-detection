@@ -1,0 +1,6 @@
+.vscode
+build
+FlameGraph
+temp_data
+test_audio_raw
+pybind_training*
