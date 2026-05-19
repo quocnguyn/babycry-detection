@@ -8,6 +8,7 @@
 #include <string>
 #include <memory>
 #include <optional>
+#include "logging/diagnostics.hpp"
 
 // Expose cấu hình để dễ test trên các phần cứng khác nhau
 struct EngineConfig {
@@ -16,7 +17,9 @@ struct EngineConfig {
 
 class InferenceEngine {
 public:
-    InferenceEngine(const std::string& model_path, const EngineConfig& config = {});
+    InferenceEngine(const std::string& model_path,
+                    const EngineConfig& config,
+                    std::shared_ptr<ILogger> logger);
     ~InferenceEngine();
 
     // --- RULE OF FIVE: Chặn Copy, Cho phép Move an toàn ---
@@ -36,6 +39,8 @@ private:
     std::unique_ptr<tflite::Interpreter> interpreter;
     TfLiteDelegate* xnnpack_delegate = nullptr; 
     bool ready = false;
+
+    std::shared_ptr<ILogger> logger_;
 
     // Biến lưu trạng thái nội bộ
     size_t cached_input_elements = 0;

@@ -1,5 +1,6 @@
 #pragma once
 #include "thread_safe_queue.hpp"
+#include "logging/diagnostics.hpp"
 #include <thread>
 #include <atomic>
 #include <string>
@@ -27,6 +28,7 @@ private:
     std::vector<double> audio_latencies, mfcc_latencies, infer_latencies, e2e_latencies;
     int sample_count = 0;
     std::deque<double> cry_timestamps;
+    std::shared_ptr<ILogger> logger_;
     
     // --- THÔNG SỐ CẢNH BÁO ---
     const double TIME_WINDOW_SEC = 4.0;
@@ -47,7 +49,12 @@ private:
 
 public:
     // Thêm enable_filtering vào hàm khởi tạo (Mặc định là false để test raw)
-    OutputThread(ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event, std::string log_file, bool enable_filtering = false, bool enable_alerts = true);
+    OutputThread(
+        ThreadSafeQueue<OutputData>& output_queue,
+        std::atomic<bool>& stop_event, std::string log_file,
+        bool enable_filtering, bool enable_alerts,
+        std::shared_ptr<ILogger> logger
+    );
     void start();
     void join();
 };

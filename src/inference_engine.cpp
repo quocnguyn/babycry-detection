@@ -3,15 +3,18 @@
 #include <cmath>
 #include <algorithm>
 
-InferenceEngine::InferenceEngine(const std::string& model_path, const EngineConfig& config) {
+InferenceEngine::InferenceEngine(const std::string& model_path,
+    const EngineConfig& config, std::shared_ptr<ILogger> logger) 
+    : logger_(std::move(logger)) {
+
     model = tflite::FlatBufferModel::BuildFromFile(model_path.c_str());
     if (!model) {
-        std::cerr << "[InferenceEngine] Failed to load model from " << model_path << std::endl;
+        logger_->error("[InferenceEngine] Failed to load model from " + model_path);
         return;
     }
 
     if (tflite::InterpreterBuilder(*model, resolver)(&interpreter) != kTfLiteOk) {
-        std::cerr << "[InferenceEngine] Failed to build TFLite interpreter." << std::endl;
+        logger_->error("[InferenceEngine] Failed to build TFLite interpreter.");
         return;
     }
 
@@ -20,11 +23,11 @@ InferenceEngine::InferenceEngine(const std::string& model_path, const EngineConf
     xnnpack_delegate = TfLiteXNNPackDelegateCreate(&xnnpack_options);
 
     if (interpreter->ModifyGraphWithDelegate(xnnpack_delegate) != kTfLiteOk) {
-        std::cerr << "[InferenceEngine] Warning: XNNPACK delegate not applied, using CPU fallback." << std::endl;
+        logger_->warn("[InferenceEngine] Warning: XNNPACK delegate not applied, using CPU fallback.");
     }
 
     if (interpreter->AllocateTensors() != kTfLiteOk) {
-        std::cerr << "[InferenceEngine] Failed to allocate tensors." << std::endl;
+        logger_->error("[InferenceEngine] Failed to allocate tensors.");
         return; // Bắt buộc dừng tại đây
     }
 
@@ -33,7 +36,7 @@ InferenceEngine::InferenceEngine(const std::string& model_path, const EngineConf
     
     // Validate đúng kiểu dữ liệu INT8
     if (input_tensor->type != kTfLiteInt8) {
-        std::cerr << "[InferenceEngine] Unsupported input type. Only INT8 is supported." << std::endl;
+        logger_->error("[InferenceEngine] Unsupported input type. Only INT8 is supported.");
         return;
     }
 
@@ -54,7 +57,7 @@ InferenceEngine::InferenceEngine(const std::string& model_path, const EngineConf
         TfLiteTensor* output_tensor = interpreter->tensor(interpreter->outputs()[i]);
         
         if (output_tensor->type != kTfLiteInt8) {
-            std::cerr << "[InferenceEngine] Unsupported output type at task " << i << std::endl;
+            logger_->error("[InferenceEngine] Unsupported output type at task " + std::to_string(i));
             return;
         }
 
@@ -71,9 +74,7 @@ InferenceEngine::InferenceEngine(const std::string& model_path, const EngineConf
     }
 
     ready = true;
-    std::cout << "[InferenceEngine] Ready: " << model_path 
-              << " | Threads: " << config.num_threads 
-              << " | Input Size: " << cached_input_elements << std::endl;
+    logger_->info("[InferenceEngine] Ready: " + model_path + " | Threads: " + std::to_string(config.num_threads) + " | Input Size: " + std::to_string(cached_input_elements));
 }
 
 InferenceEngine::~InferenceEngine() {
@@ -93,7 +94,8 @@ InferenceEngine::InferenceEngine(InferenceEngine&& other) noexcept
       cached_input_inv_scale(other.cached_input_inv_scale),
       cached_input_zero_point(other.cached_input_zero_point),
       cached_output_configs(std::move(other.cached_output_configs)),
-      cached_results(std::move(other.cached_results)) {
+      cached_results(std::move(other.cached_results)),
+      logger_(std::move(other.logger_)) {
     // Ngắt kết nối delegate ở object cũ để tránh double-free
     other.xnnpack_delegate = nullptr;
     other.ready = false;
@@ -115,7 +117,7 @@ InferenceEngine& InferenceEngine::operator=(InferenceEngine&& other) noexcept {
         cached_input_zero_point = other.cached_input_zero_point;
         cached_output_configs = std::move(other.cached_output_configs);
         cached_results = std::move(other.cached_results);
-        
+        logger_ = std::move(other.logger_);
         other.xnnpack_delegate = nullptr;
         other.ready = false;
     }
@@ -124,13 +126,12 @@ InferenceEngine& InferenceEngine::operator=(InferenceEngine&& other) noexcept {
 
 const std::vector<std::vector<float>>* InferenceEngine::predict(const std::vector<float>& features) {
     if (!ready) {
-        std::cerr << "[InferenceEngine] Error: Engine is not ready." << std::endl;
+        logger_->error("[InferenceEngine] Error: Engine is not ready.");
         return nullptr;
     }
     
     if (features.size() != cached_input_elements) {
-        std::cerr << "[InferenceEngine] Input size mismatch: expected " 
-                  << cached_input_elements << ", got " << features.size() << std::endl;
+        logger_->error("[InferenceEngine] Input size mismatch: expected " + std::to_string(cached_input_elements) + ", got " + std::to_string(features.size()));
         return nullptr;
     }
 
@@ -141,8 +142,7 @@ const std::vector<std::vector<float>>* InferenceEngine::predict(const std::vecto
     }
 
     if (interpreter->Invoke() != kTfLiteOk) {
-        std::cerr << "[InferenceEngine] Failed to invoke interpreter." << std::endl;
-        return nullptr;
+        logger_->error("[InferenceEngine] Failed to invoke interpreter.");
     }
 
     for (size_t task_idx = 0; task_idx < cached_output_configs.size(); ++task_idx) {
@@ -160,6 +160,5 @@ const std::vector<std::vector<float>>* InferenceEngine::predict(const std::vecto
             }
         }
     }
-
     return &cached_results; // Trả về con trỏ tới dữ liệu hợp lệ
 }

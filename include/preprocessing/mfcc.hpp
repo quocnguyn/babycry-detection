@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include "kissfft/kiss_fftr.h"
+#include "logging/diagnostics.hpp"
 
 struct KissFftDeleter {
     void operator()(kiss_fftr_cfg p) const { free(p); }
@@ -46,7 +47,8 @@ public:
         size_t target_width = 41; 
     };
 
-    explicit MFCCPreprocessor(const InitParameters& params);
+    explicit MFCCPreprocessor(const InitParameters& params,
+                              std::shared_ptr<ILogger> logger);
     
     MFCCPreprocessor(const MFCCPreprocessor&) = delete;
     MFCCPreprocessor& operator=(const MFCCPreprocessor&) = delete;
@@ -54,6 +56,8 @@ public:
     const std::vector<float>* extract_features(const float* raw_audio_data, size_t length);
 
 private:
+    std::shared_ptr<ILogger> logger_;
+
     size_t n_fft, hop_length, n_mels, n_mfcc, num_fft_bins;
     size_t samples_ingested = 0; // Thêm biến đếm số mẫu đã nạp
     

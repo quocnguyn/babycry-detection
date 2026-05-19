@@ -16,7 +16,7 @@ namespace Config {
     constexpr size_t SAMPLE_RATE = 16000;
     constexpr double FRAME_LENGTH_SEC = 1.0;
     constexpr double OVERLAP_SEC = 0.5;
-    constexpr size_t HW_SAMPLE_RATE = 48000;
+    constexpr size_t HW_SAMPLE_RATE = 16000; // 48000;
     constexpr size_t CHUNK_SAMPLES = static_cast<size_t>(OVERLAP_SEC * HW_SAMPLE_RATE);
     constexpr size_t DOWNSAMPLE_FACTOR = HW_SAMPLE_RATE / SAMPLE_RATE;
     // 2. Kích thước khối lấy từ phần cứng

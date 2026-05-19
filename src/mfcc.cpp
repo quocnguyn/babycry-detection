@@ -134,9 +134,11 @@ const float* FeatureWindow::get_normalized_tensor() {
 // ==========================================
 // MFCC PREPROCESSOR IMPLEMENTATION
 // ==========================================
-MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params)
+
+MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params, 
+                                 std::shared_ptr<ILogger> logger)
     : n_fft(params.fft), hop_length(params.hop), 
-      n_mels(params.mels), n_mfcc(params.mfcc) 
+      n_mels(params.mels), n_mfcc(params.mfcc), logger_(std::move(logger))
 {
     num_fft_bins = n_fft / 2 + 1;
     
@@ -183,6 +185,8 @@ MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params)
 
     frame_buf.resize(n_fft);
     fft_out_buf.resize(num_fft_bins);
+
+    logger_->info("[MFCC] Initialized with sr=" + std::to_string(params.sr) + ", mels=" + std::to_string(params.mels));
 }
 
 void MFCCPreprocessor::compute_power_spectrum() {

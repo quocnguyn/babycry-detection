@@ -1,5 +1,6 @@
 #pragma once
 #include "moodycamel/readerwritercircularbuffer.h" // Thư viện Lock-free
+#include "logging/diagnostics.hpp"
 #include <thread>
 #include <atomic>
 #include <vector>
@@ -25,7 +26,12 @@ private:
     moodycamel::BlockingReaderWriterCircularBuffer<float> lockfree_buffer_;
     
     // Con trỏ hàm Callback thay thế cho ThreadSafeQueue
-    AudioReadyCallback on_audio_ready_; 
+    AudioReadyCallback on_audio_ready_;
+    
+    std::shared_ptr<ILogger> logger_;
+    std::shared_ptr<IProfiler> profiler_;
+
+    std::atomic<uint64_t> max_cb_latency_ns_{0};
 
     static int paCallback(const void* inputBuffer, void* outputBuffer,
                           unsigned long framesPerBuffer,
@@ -37,11 +43,13 @@ private:
 
 public:
     // Constructor không còn phụ thuộc vào bất kỳ Queue nào
-    AudioCaptureThread(std::atomic<bool>& stop_event, int device_id = 0);
+    AudioCaptureThread(std::atomic<bool>& stop_event, int device_id,
+                       std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler);
     ~AudioCaptureThread();
     
     // Hàm cung cấp đầu ra dữ liệu
     void setAudioReadyCallback(AudioReadyCallback callback);
+    uint64_t get_and_reset_max_cb_latency();
 
     void start();
     void join();

@@ -8,23 +8,22 @@
 
 double getCurrentTimeSec() {
     auto now = std::chrono::high_resolution_clock::now();
-    auto duration = now.time_since_epoch();
-    return std::chrono::duration<double>(duration).count();
+    return std::chrono::duration<double>(now.time_since_epoch()).count();
 }
 
 // ---------------------------------------------------------
 // CONSTRUCTOR & DESTRUCTOR
 // ---------------------------------------------------------
-AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device_id)
-    : stop_event_(stop_event), 
-      device_id_(device_id), 
-      stream_(nullptr),
-      lockfree_buffer_(96000), // An toàn cho 2 giây âm thanh ở 48kHz
-      on_audio_ready_(nullptr) // Mặc định chưa có ai nhận dữ liệu
+
+// Khởi tạo constructor với DI
+AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device_id, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler)
+    : stop_event_(stop_event), device_id_(device_id), stream_(nullptr),
+      lockfree_buffer_(96000), on_audio_ready_(nullptr),
+      logger_(std::move(logger)), profiler_(std::move(profiler)) 
 {
     PaError err = Pa_Initialize();
-    if (err != paNoError) {
-        std::cerr << "[AUDIO] PortAudio error: " << Pa_GetErrorText(err) << std::endl;
+    if (err != paNoError && logger_ && logger_->is_enabled()) {
+        logger_->error("PortAudio error: " + std::string(Pa_GetErrorText(err)));
     }
 }
 
@@ -38,6 +37,10 @@ AudioCaptureThread::~AudioCaptureThread() {
 
 void AudioCaptureThread::setAudioReadyCallback(AudioReadyCallback callback) {
     on_audio_ready_ = std::move(callback);
+}
+
+uint64_t AudioCaptureThread::get_and_reset_max_cb_latency() {
+    return max_cb_latency_ns_.exchange(0, std::memory_order_relaxed);
 }
 
 // ---------------------------------------------------------
@@ -58,27 +61,30 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
 
     const float* in = static_cast<const float*>(inputBuffer);
     if (in != nullptr) {
+#ifdef ENABLE_DEBUG_TOOLS
+        // 1. Bắt đầu đo giờ
         auto start_cb = std::chrono::high_resolution_clock::now();
+#endif
         
         for (unsigned long i = 0; i < framesPerBuffer; ++i) {
             if (!self->lockfree_buffer_.try_enqueue(in[i])) {
                 break; // Vứt bỏ nếu Buffer đầy
             }
         }
-        // --- KẾT THÚC ĐO GIỜ ---
+#ifdef ENABLE_DEBUG_TOOLS
+        // 2. Kết thúc đo giờ
         auto end_cb = std::chrono::high_resolution_clock::now();
+        uint64_t duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end_cb - start_cb).count();
         
-        // CẢNH BÁO: CHỈ DÙNG ĐỂ TEST!
-        // Trong môi trường Production, KHÔNG BAO GIỜ dùng std::cout trong callback.
-        // Nó sẽ phá vỡ tính Real-time. Xóa đoạn in này sau khi test xong.
-        auto cb_duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end_cb - start_cb).count();
-        if (framesPerBuffer > 0) { // Tránh in quá nhiều, có thể dùng biến đếm tĩnh để in mỗi 50 lần
-            static int cb_count = 0;
-            if (++cb_count % 50 == 0) {
-                    std::cout << "   -> [Hardware CB] Push " << framesPerBuffer 
-                            << " mau vao Lock-free queue ton: " << cb_duration << " ns\n";
+        // 3. Cập nhật Max Latency (Lock-free update)
+        uint64_t current_max = self->max_cb_latency_ns_.load(std::memory_order_relaxed);
+        while (duration > current_max) {
+            // Compare and swap để an toàn tuyệt đối trên đa luồng mà không cần mutex
+            if (self->max_cb_latency_ns_.compare_exchange_weak(current_max, duration, std::memory_order_relaxed)) {
+                break;
             }
         }
+#endif
     }
 
     return paContinue;
@@ -88,36 +94,35 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
 // RUN THREAD (DSP & Data Packaging)
 // ---------------------------------------------------------
 void AudioCaptureThread::run() {
-    std::cout << "[AUDIO_THREAD] Dang khoi dong PortAudio...\n";
+    logger_->info("Khoi dong PortAudio...");
 
     PaStreamParameters inputParameters;
     inputParameters.device = (device_id_ >= 0) ? device_id_ : Pa_GetDefaultInputDevice();
     
     // 1. Kiểm tra có thiết bị nào không
     if (inputParameters.device == paNoDevice) {
-        std::cerr << "\033[1;31m[AUDIO FATAL] Khong co thiet bi am thanh nao kha dung!\033[0m\n";
+        logger_->error("Khong co thiet bi am thanh nao kha dung!");
         return;
     }
 
     // 2. Kiểm tra ID có hợp lệ không
     const PaDeviceInfo* deviceInfo = Pa_GetDeviceInfo(inputParameters.device);
     if (!deviceInfo) {
-        std::cerr << "\033[1;31m[AUDIO FATAL] Device ID [" << inputParameters.device << "] khong ton tai!\033[0m\n";
+        logger_->error("Device ID [" + std::to_string(inputParameters.device) + "] khong ton tai!");
         return;
     }
 
     // 3. Kiểm tra xem thiết bị này có phải Microphone không
     if (deviceInfo->maxInputChannels == 0) {
-        std::cerr << "\033[1;31m[AUDIO FATAL] Thiet bi [" << deviceInfo->name 
-                  << "] KHONG PHAI LA MICROPHONE (0 Input Channels)!\033[0m\n";
+        logger_->error("Thiet bi [" + std::string(deviceInfo->name) + "] KHONG PHAI LA MICROPHONE (0 Input Channels)!");
         return;
     }
 
-    std::cout << "[AUDIO_THREAD] Ket noi vao Mic: " << deviceInfo->name << "\n";
+    logger_->info("Ket noi vao Mic: " + std::string(deviceInfo->name));
 
     inputParameters.channelCount = 1; // Rất nhiều Mic chỉ hỗ trợ 1 kênh (Mono)
     inputParameters.sampleFormat = paFloat32;
-    inputParameters.suggestedLatency = deviceInfo->defaultLowInputLatency;
+    inputParameters.suggestedLatency = deviceInfo->defaultHighInputLatency;
     inputParameters.hostApiSpecificStreamInfo = nullptr;
 
     unsigned long framesPerBuffer = Config::HW_PROCESS_CHUNK; 
@@ -128,29 +133,25 @@ void AudioCaptureThread::run() {
                                 paClipOff, paCallback, this);
     
     if (err != paNoError) {
-        std::cerr << "\033[1;31m[AUDIO FATAL] Pa_OpenStream THAT BAI: " 
-                  << Pa_GetErrorText(err) << "\033[0m\n";
+        logger_->error("Pa_OpenStream THAT BAI: " + std::string(Pa_GetErrorText(err)));
         return; 
     }
     
-    std::cout << "[AUDIO_THREAD] Pa_OpenStream Thanh cong. Dang Start...\n";
+    logger_->info("Pa_OpenStream Thanh cong. Dang Start...");
     Pa_StartStream(stream_);
 
-    ChebyshevDecimator decimator(Config::DOWNSAMPLE_FACTOR);
+    // ChebyshevDecimator decimator(Config::DOWNSAMPLE_FACTOR);
     
     std::vector<std::shared_ptr<AudioProcessor>> procs;
     procs.push_back(std::make_shared<BandPassFilterProcessor>());
-    procs.push_back(std::make_shared<ZCRGateProcessor>(0.05)); 
+    // procs.push_back(std::make_shared<ZCRGateProcessor>(0.05)); 
     procs.push_back(std::make_shared<AutoGainControlProcessor>());
     AudioPipelineProcessor dsp_pipeline(procs);
 
     // Ở 48kHz, nửa giây là 24.000 mẫu. Gom đủ rồi mới chạy hạ tần.
-    std::vector<float> local_chunk(Config::HW_PROCESS_CHUNK, 0.0f);
+    std::vector<float> local_chunk(Config::HW_PROCESS_CHUNK, 0.0f);   
 
-    const size_t INFERENCE_WINDOW = Config::SAMPLE_RATE; 
-    const size_t HOP_SIZE = Config::SAMPLE_RATE * 0.5; // 50% overlap     
-
-    std::cout << "[AUDIO] Da vao vong lap xu ly DSP...\n";
+    logger_->info("Da vao vong lap xu ly DSP...");
 
 // ------------------------------------------------------------------
     // HELPER 1: Hàm Lambda chuyên trách việc hút dữ liệu từ Lock-free Queue
@@ -159,63 +160,70 @@ void AudioCaptureThread::run() {
         size_t acquired = 0;
         while (acquired < Config::HW_PROCESS_CHUNK && !stop_event_.load(std::memory_order_relaxed)) {
             float sample;
-            // Chờ tối đa 5ms để nhặt từng mẫu. Đánh thức tức thời khi có data.
-            if (lockfree_buffer_.wait_dequeue_timed(sample, 5000)) {
-                local_chunk[acquired++] = sample;
-            }
+            if (lockfree_buffer_.wait_dequeue_timed(sample, std::chrono::milliseconds(5000))) local_chunk[acquired++] = sample;
         }
-        return acquired == Config::HW_PROCESS_CHUNK;
+        return acquired == Config::HW_PROCESS_CHUNK; // Accept partial chunks
     };
 
     // ------------------------------------------------------------------
     // HELPER 2: Hàm Lambda chuyên trách DSP và Quản lý Cửa sổ trượt
     // ------------------------------------------------------------------
     auto process_and_dispatch = [&]() {
+        profiler_->start_task("Audio_DSP");
         double capture_time = getCurrentTimeSec();
         auto start_audio_process = std::chrono::high_resolution_clock::now();
 
         // 1. DSP Pipeline
-        std::vector<float> audio_chunk = (Config::DOWNSAMPLE_FACTOR > 1) 
-                                        ? decimator.process(local_chunk) 
-                                        : local_chunk;
-        dsp_pipeline.process(audio_chunk);
+        // std::vector<float> audio_chunk = (Config::DOWNSAMPLE_FACTOR > 1) 
+        //                                 ? decimator.process(local_chunk) 
+        //                                 : local_chunk;
+        
+        // --- BƯỚC MỚI: CHUẨN HÓA BIÊN ĐỘ (PEAK NORMALIZATION) ---
+        float max_amplitude = 0.0f;
+        for (float sample : local_chunk) {
+            max_amplitude = std::max(max_amplitude, std::abs(sample));
+        }
+
+        // Chỉ khuếch đại nếu âm thanh có biên độ lớn hơn 2% (0.02)
+        // (Tránh khuếch đại tiếng xì xèo của phòng tĩnh lặng)
+        if (max_amplitude > 0.02f && max_amplitude < 0.95f) {
+            float scale_factor = 1.0f / max_amplitude; 
+            // Tùy chọn: Không khuếch đại quá gắt (tối đa x10 lần)
+            if (scale_factor > 10.0f) scale_factor = 10.0f; 
+            
+            for (float& sample : local_chunk) {
+                sample *= scale_factor;
+            }
+        }
+        
+        dsp_pipeline.process(local_chunk);
 
         auto end_audio_process = std::chrono::high_resolution_clock::now();
         double audio_time_ms = std::chrono::duration<double, std::milli>(end_audio_process - start_audio_process).count();
             
         // Đóng gói và Gửi đi
         AudioData data;
-        data.audio = audio_chunk;
+        data.audio = local_chunk;
         data.timestamp = capture_time;
         data.audio_time_ms = audio_time_ms;
 
         if (on_audio_ready_) {
             on_audio_ready_(data);
         }
+        profiler_->end_task("Audio_DSP");
     };
 
     // ==================================================================
     // VÒNG LẶP CHÍNH (MAIN LOOP) - Đã được làm phẳng hoàn toàn
     // ==================================================================
-    int heartbeat_counter = 0;
+
+    int heartbeat = 0;
     while (!stop_event_.load(std::memory_order_relaxed)) {
-        
-        // Bước 1: Thu thập dữ liệu. Nếu thất bại (do tắt app), thoát ngay lập tức.
-        if (!fetch_audio_chunk()) {
-            break; 
-        }
-
-        if (++heartbeat_counter % 15 == 0) { // In ra mỗi ~1 giây
-            std::cout << "[DEBUG] DSP Thread van dang hut du lieu tu Mic...\n";
-        }
-
-        // Bước 2: Xử lý DSP và Đẩy cho AI
+        if (!fetch_audio_chunk()) break; 
+        if (++heartbeat % 15 == 0) logger_->info("DSP Thread van dang hut du lieu tu Mic...");
         process_and_dispatch();
     }
-
-    if (stream_) {
-        Pa_AbortStream(stream_);
-    }
+    if (stream_) Pa_AbortStream(stream_);
 }
 
 void AudioCaptureThread::start() {

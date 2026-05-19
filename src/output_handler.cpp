@@ -22,8 +22,10 @@ double getPerfCounterSec() {
 }
 
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
-OutputThread::OutputThread(ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event, std::string log_file, bool enable_filtering, bool enable_alerts)
-    : output_queue_(output_queue), stop_event_(stop_event), log_file_(log_file), enable_filtering_(enable_filtering), enable_alerts_(enable_alerts) {
+OutputThread::OutputThread(
+    ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event,
+    std::string log_file, bool enable_filtering, bool enable_alerts, std::shared_ptr<ILogger> logger)
+    : output_queue_(output_queue), stop_event_(stop_event), log_file_(log_file), enable_filtering_(enable_filtering), enable_alerts_(enable_alerts), logger_(logger) {
     
     std::ofstream file(log_file_, std::ios::out);
     if (file.is_open()) {
@@ -31,15 +33,15 @@ OutputThread::OutputThread(ThreadSafeQueue<OutputData>& output_queue, std::atomi
         file << "Timestamp,Status,Raw_Prob,Smoothed_Prob,Diagnosis,Audio_ms,MFCC_ms,Infer_ms,End2End_ms\n";
         file.close();
     } else {
-        std::cerr << "[OUTPUT] Could not create log file: " << log_file_ << "\n";
+        logger_->error("Could not create log file: " + log_file_);
     }
 }
 
 void OutputThread::run() {
-    std::cout << "[OUTPUT] Starting output module... \n"
+    logger_->info("Starting output module...");
 
-              << "         - Alert Logic (" << MIN_FRAMES_ALERT << " frames / " << TIME_WINDOW_SEC << "s): " << (enable_alerts_ ? "ON" : "OFF") << "\n"
-              << "         - Advanced Filtering (EMA+Hysteresis): " << (enable_filtering_ ? "ON" : "OFF") << "\n";
+    logger_->info("         - Alert Logic (" + std::to_string(MIN_FRAMES_ALERT) + " frames / " + std::to_string(TIME_WINDOW_SEC) + "s): " + std::string(enable_alerts_ ? "ON" : "OFF") + "\n");
+    logger_->info("         - Advanced Filtering (EMA+Hysteresis): " + std::string(enable_filtering_ ? "ON" : "OFF") + "\n");
 
     std::ofstream file(log_file_, std::ios::app);
 
@@ -95,7 +97,7 @@ void OutputThread::run() {
 
         // --- ALERT LOGIC ---
         if (!enable_alerts_ && res.status == "Crying") {
-            std::cout << "\033[1;31m[ALERT] Continuous crying detected! Please check your baby.\033[0m\n";
+            logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
         }
         else {
             if (res.status == "Crying") {
@@ -107,7 +109,7 @@ void OutputThread::run() {
             }
 
             if (cry_timestamps.size() >= MIN_FRAMES_ALERT) {
-                std::cout << "\033[1;31m[ALERT] Continuous crying detected! Please check your baby.\033[0m\n";
+                logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
                 cry_timestamps.clear();
             }
         }
