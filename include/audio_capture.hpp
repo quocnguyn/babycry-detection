@@ -13,6 +13,11 @@ struct AudioData {
     double audio_time_ms;
 };
 
+struct AudioChunk {
+	float data[400];
+	unsigned long size;
+};
+
 // Định nghĩa kiểu Callback: Nhận 1 gói AudioData (1s), không trả về gì
 using AudioReadyCallback = std::function<void(const AudioData&)>;
 
@@ -23,7 +28,7 @@ private:
     std::thread thread_;
     PaStream* stream_;
 
-    moodycamel::BlockingReaderWriterCircularBuffer<float> lockfree_buffer_;
+    moodycamel::BlockingReaderWriterCircularBuffer<AudioChunk> lockfree_buffer_;
     
     // Con trỏ hàm Callback thay thế cho ThreadSafeQueue
     AudioReadyCallback on_audio_ready_;

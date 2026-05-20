@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <limits>
+#include <arm_neon.h>
 #include "dsp_constants.hpp" // Nhúng ma trận tĩnh từ Python
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -194,9 +195,27 @@ void MFCCPreprocessor::compute_power_spectrum() {
         frame_buf[j] = ring_buffer[j] * window[j]; 
     }
     kiss_fftr(fft_config.get(), frame_buf.data(), fft_out_buf.data());
-    for (size_t j = 0; j < num_fft_bins; ++j) {
-        power_spec_buf[j] = (fft_out_buf[j].r * fft_out_buf[j].r) + (fft_out_buf[j].i * fft_out_buf[j].i);
-    }
+	size_t j = 0;
+	#ifdef __ARM_NEON
+	// Tính 4 bins (gồm 8 giá trị float r, i) cùng lúc
+	for (; j + 3 < num_fft_bins; j += 4) {
+		// Load 4 số phức {r0,i0, r1,i1} và {r2,i2, r3,i3}
+		float32x4x2_t v_cpx = vld2q_f32(reinterpret_cast<const float*>(&fft_out_buf[j]));
+
+		// Bình phương phần thực và phần ảo
+		float32x4_t v_real_sq = vmulq_f32(v_cpx.val[0], v_cpx.val[0]);
+		float32x4_t v_imag_sq = vmulq_f32(v_cpx.val[1], v_cpx.val[1]);
+
+		// Cộng lại: R^2 + I^2
+		float32x4_t v_power = vaddq_f32(v_real_sq, v_imag_sq);
+
+		vst1q_f32(&power_spec_buf[j], v_power);
+	}
+	#endif
+	// Xử lý nốt phần dư
+	for (; j < num_fft_bins; ++j) {
+		power_spec_buf[j] = (fft_out_buf[j].r * fft_out_buf[j].r) + (fft_out_buf[j].i * fft_out_buf[j].i);
+	}
 }
 
 void MFCCPreprocessor::compute_log_mel_energies() {

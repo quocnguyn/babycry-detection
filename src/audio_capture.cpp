@@ -5,6 +5,7 @@
 #include <iostream>
 #include <chrono>
 #include <deque>
+#include <cstring>
 
 double getCurrentTimeSec() {
     auto now = std::chrono::high_resolution_clock::now();
@@ -18,7 +19,7 @@ double getCurrentTimeSec() {
 // Khởi tạo constructor với DI
 AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device_id, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler)
     : stop_event_(stop_event), device_id_(device_id), stream_(nullptr),
-      lockfree_buffer_(96000), on_audio_ready_(nullptr),
+      lockfree_buffer_(200), on_audio_ready_(nullptr),
       logger_(std::move(logger)), profiler_(std::move(profiler)) 
 {
     PaError err = Pa_Initialize();
@@ -55,22 +56,20 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
     
     AudioCaptureThread* self = static_cast<AudioCaptureThread*>(userData);
 
-    if (self->stop_event_.load(std::memory_order_relaxed)) {
-        return paComplete;
-    }
+    if (self->stop_event_.load(std::memory_order_relaxed)) return paComplete;
 
     const float* in = static_cast<const float*>(inputBuffer);
     if (in != nullptr) {
+		AudioChunk chunk;
+        chunk.size = framesPerBuffer;
 #ifdef ENABLE_DEBUG_TOOLS
         // 1. Bắt đầu đo giờ
         auto start_cb = std::chrono::high_resolution_clock::now();
 #endif
-        
-        for (unsigned long i = 0; i < framesPerBuffer; ++i) {
-            if (!self->lockfree_buffer_.try_enqueue(in[i])) {
-                break; // Vứt bỏ nếu Buffer đầy
-            }
-        }
+		// Copy toàn bộ dữ liệu từ Mic vào struct bằng lệnh cấp thấp
+        std::memcpy(chunk.data, in, framesPerBuffer * sizeof(float));
+
+		self->lockfree_buffer_.try_enqueue(chunk);
 #ifdef ENABLE_DEBUG_TOOLS
         // 2. Kết thúc đo giờ
         auto end_cb = std::chrono::high_resolution_clock::now();
@@ -153,16 +152,21 @@ void AudioCaptureThread::run() {
 
     logger_->info("Da vao vong lap xu ly DSP...");
 
-// ------------------------------------------------------------------
+	// ------------------------------------------------------------------
     // HELPER 1: Hàm Lambda chuyên trách việc hút dữ liệu từ Lock-free Queue
     // ------------------------------------------------------------------
+
     auto fetch_audio_chunk = [&]() -> bool {
-        size_t acquired = 0;
-        while (acquired < Config::HW_PROCESS_CHUNK && !stop_event_.load(std::memory_order_relaxed)) {
-            float sample;
-            if (lockfree_buffer_.wait_dequeue_timed(sample, std::chrono::milliseconds(5000))) local_chunk[acquired++] = sample;
-        }
-        return acquired == Config::HW_PROCESS_CHUNK; // Accept partial chunks
+		AudioChunk chunk;
+		
+		// Chờ lấy nguyên một gói dữ liệu ra khỏi queue
+		if (lockfree_buffer_.wait_dequeue_timed(chunk, std::chrono::milliseconds(5000))) {
+			
+			// Bơm dữ liệu từ struct vào mảng xử lý cục bộ
+			std::memcpy(local_chunk.data(), chunk.data, chunk.size * sizeof(float));
+			return true; 
+		}
+		return false; // Timeout hoặc kết thúc luồng
     };
 
     // ------------------------------------------------------------------

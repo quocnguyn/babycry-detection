@@ -38,8 +38,7 @@ void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
     double desired_gain = Config::TARGET_RMS / smoothed_rms;
     current_gain = std::clamp(desired_gain, Config::MIN_GAIN, Config::MAX_GAIN);
     size_t i = 0;
-    std::vector<float> processed = audio_chunk;
-    size_t size = processed.size();
+    size_t size = audio_chunk.size();
 
     #ifdef __ARM_NEON // NEON-optimized version
     // Load hằng số current_gain vào thanh ghi vector (chứa 4 giá trị current_gain giống nhau)
@@ -52,7 +51,7 @@ void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
     // Xử lý 4 samples cùng một lúc
     for (; i + 3 < size; i += 4) {
         // Load 4 giá trị float từ mảng vào thanh ghi NEON
-        float32x4_t v_samples = vld1q_f32(&processed[i]);
+        float32x4_t v_samples = vld1q_f32(&audio_chunk[i]);
         
         // Nhân 4 samples với gain: v_out = v_samples * v_gain
         float32x4_t v_out = vmulq_f32(v_samples, v_gain);
@@ -61,13 +60,13 @@ void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
         v_out = vmaxq_f32(v_min, vminq_f32(v_out, v_max));
         
         // Lưu 4 giá trị đã xử lý ngược lại vào mảng
-        vst1q_f32(&processed[i], v_out);
+        vst1q_f32(&audio_chunk[i], v_out);
     }
     // Xử lý nốt các phần tử lẻ còn sót lại (nếu kích thước chunk không chia hết cho 4)
     #endif
 
     for (; i < size; ++i) {
-        processed[i] = std::clamp(static_cast<float>(processed[i] * current_gain), -1.0f, 1.0f);
+        audio_chunk[i] = std::clamp(static_cast<float>(audio_chunk[i] * current_gain), -1.0f, 1.0f);
     }
 }
 
