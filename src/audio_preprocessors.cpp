@@ -6,7 +6,10 @@
 #include <cstring>
 #include <numeric>
 #include <algorithm>
+
+#ifdef __ARM_NEON
 #include <arm_neon.h>
+#endif
 
 // ====== HELPER FUNCTIONS ======
 
@@ -25,8 +28,28 @@ AutoGainControlProcessor::AutoGainControlProcessor() {
 
 void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
     double sum_sq = 0.0;
-    for (float val : audio_chunk) sum_sq += val * val;
-    double current_rms = std::sqrt(sum_sq / audio_chunk.size());
+	size_t size = audio_chunk.size();
+	size_t i = 0;
+
+	#ifdef __ARM_NEON
+	// Khởi tạo thanh ghi vector chứa 4 số 0.0f để cộng dồn
+    float32x4_t v_sum = vdupq_n_f32(0.0f);
+    
+    // Xử lý 4 phần tử cùng lúc
+    for (; i + 3 < size; i += 4) {
+        // Tải 4 mẫu âm thanh từ mảng vào thanh ghi NEON
+        float32x4_t v_val = vld1q_f32(&audio_chunk[i]);
+        
+        // Lệnh vmlaq_f32 (Vector Multiply-Accumulate) thực hiện nhân và cộng trong 1 bước
+        v_sum = vmlaq_f32(v_sum, v_val, v_val); 
+    }
+	#endif
+    // Xử lý các phần tử lẻ còn sót lại ở cuối mảng (nếu size không chia hết cho 4)
+    for (; i < size; ++i) {
+        sum_sq += audio_chunk[i] * audio_chunk[i];
+    }
+
+    double current_rms = std::sqrt(sum_sq / size);
     if (current_rms < 1e-6) current_rms = 1e-6;
 
     if (current_rms > smoothed_rms) {
@@ -37,8 +60,7 @@ void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
 
     double desired_gain = Config::TARGET_RMS / smoothed_rms;
     current_gain = std::clamp(desired_gain, Config::MIN_GAIN, Config::MAX_GAIN);
-    size_t i = 0;
-    size_t size = audio_chunk.size();
+    i = 0;
 
     #ifdef __ARM_NEON // NEON-optimized version
     // Load hằng số current_gain vào thanh ghi vector (chứa 4 giá trị current_gain giống nhau)

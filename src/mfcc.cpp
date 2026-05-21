@@ -80,7 +80,12 @@ FeatureWindow::FeatureWindow(int mfcc_bins, int frames)
 void FeatureWindow::push_frame(const std::vector<float>& single_frame) {
     if (single_frame.empty()) return;
 
-    if (current_frames == target_width) {
+	if (current_frames == target_width) {
+		#if defined(__clang__)
+			#pragma unroll 4
+		#elif defined(__GNUC__)
+			#pragma GCC unroll 4
+		#endif
         for (int k = 0; k < n_mfcc; ++k) {
             float old_val = window_buffer[k]; 
             sum_coeffs[k] -= old_val;
@@ -92,6 +97,11 @@ void FeatureWindow::push_frame(const std::vector<float>& single_frame) {
     std::memmove(window_buffer.data(), window_buffer.data() + n_mfcc, shift_size * sizeof(float));
     std::memcpy(window_buffer.data() + shift_size, single_frame.data(), n_mfcc * sizeof(float));
 
+	#if defined(__clang__)
+        #pragma unroll 4
+	#elif defined(__GNUC__)
+		#pragma GCC unroll 4
+	#endif
     for (int k = 0; k < n_mfcc; ++k) {
         float new_val = single_frame[k];
         sum_coeffs[k] += new_val;
@@ -108,6 +118,11 @@ bool FeatureWindow::is_ready() const {
 const float* FeatureWindow::get_normalized_tensor() {
     if (!is_ready()) return nullptr;
 
+	#if defined(__clang__)
+        #pragma unroll 4
+	#elif defined(__GNUC__)
+		#pragma GCC unroll 4
+	#endif
     for (int k = 0; k < n_mfcc; ++k) {
         double mean = sum_coeffs[k] / target_width;
         float f_variance = static_cast<float>(
@@ -122,6 +137,11 @@ const float* FeatureWindow::get_normalized_tensor() {
     const float* RESTRICT p_mean = cached_means.data();
     const float* RESTRICT p_inv_std = cached_inv_stds.data();
 
+	#if defined(__clang__)
+        #pragma unroll 4
+	#elif defined(__GNUC__)
+		#pragma GCC unroll 4
+	#endif
     for (int i = 0; i < target_width; ++i) {
         int frame_offset = i * n_mfcc;
         for (int k = 0; k < n_mfcc; ++k) {
@@ -191,9 +211,18 @@ MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params,
 }
 
 void MFCCPreprocessor::compute_power_spectrum() {
-    for (size_t j = 0; j < n_fft; ++j) {
-        frame_buf[j] = ring_buffer[j] * window[j]; 
-    }
+	const float* RESTRICT p_ring = ring_buffer.data();
+	const float* RESTRICT p_win = window.data();
+	float* RESTRICT p_frame = frame_buf.data();
+
+	#if defined(__clang__)
+		#pragma unroll 4
+	#elif defined(__GNUC__)
+		#pragma GCC unroll 4
+	#endif
+	for (size_t j = 0; j < n_fft; ++j) {
+		p_frame[j] = p_ring[j] * p_win[j];
+	}
     kiss_fftr(fft_config.get(), frame_buf.data(), fft_out_buf.data());
 	size_t j = 0;
 	#ifdef __ARM_NEON
@@ -258,6 +287,11 @@ void MFCCPreprocessor::compute_dct() {
         float sum = 0.0f;
         const float* current_dct_row = p_dct + (k * n_mels);
         
+		#if defined(__clang__)
+			#pragma unroll 4
+		#elif defined(__GNUC__)
+			#pragma GCC unroll 4
+		#endif
         for (size_t n = 0; n < n_mels; ++n) {
             sum += p_log_mels[n] * current_dct_row[n]; 
         }

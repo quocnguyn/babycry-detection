@@ -182,24 +182,6 @@ void AudioCaptureThread::run() {
         //                                 ? decimator.process(local_chunk) 
         //                                 : local_chunk;
         
-        // --- BƯỚC MỚI: CHUẨN HÓA BIÊN ĐỘ (PEAK NORMALIZATION) ---
-        float max_amplitude = 0.0f;
-        for (float sample : local_chunk) {
-            max_amplitude = std::max(max_amplitude, std::abs(sample));
-        }
-
-        // Chỉ khuếch đại nếu âm thanh có biên độ lớn hơn 2% (0.02)
-        // (Tránh khuếch đại tiếng xì xèo của phòng tĩnh lặng)
-        if (max_amplitude > 0.02f && max_amplitude < 0.95f) {
-            float scale_factor = 1.0f / max_amplitude; 
-            // Tùy chọn: Không khuếch đại quá gắt (tối đa x10 lần)
-            if (scale_factor > 10.0f) scale_factor = 10.0f; 
-            
-            for (float& sample : local_chunk) {
-                sample *= scale_factor;
-            }
-        }
-        
         dsp_pipeline.process(local_chunk);
 
         auto end_audio_process = std::chrono::high_resolution_clock::now();
