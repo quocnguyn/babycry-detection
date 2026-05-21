@@ -43,7 +43,17 @@ void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
         // Lệnh vmlaq_f32 (Vector Multiply-Accumulate) thực hiện nhân và cộng trong 1 bước
         v_sum = vmlaq_f32(v_sum, v_val, v_val); 
     }
+
+	// 5. Cộng ngang (Horizontal Add) 4 phần tử cuối cùng
+	#if defined(__aarch64__)
+		sum_sq += vaddvq_f32(v_sum); 
+	#else
+		float temp[4];
+		vst1q_f32(temp, v_sum1);
+		sum_sq += temp[0] + temp[1] + temp[2] + temp[3];
 	#endif
+	#endif
+
     // Xử lý các phần tử lẻ còn sót lại ở cuối mảng (nếu size không chia hết cho 4)
     for (; i < size; ++i) {
         sum_sq += audio_chunk[i] * audio_chunk[i];

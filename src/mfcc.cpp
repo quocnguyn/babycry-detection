@@ -283,18 +283,61 @@ void MFCCPreprocessor::compute_dct() {
     float* RESTRICT p_mfccs = mfccs_buf.data();
     const float* RESTRICT p_dct = dct_matrix; // Lấy từ mảng tĩnh
 
-    for (size_t k = 0; k < n_mfcc; ++k) {
+	for (size_t k = 0; k < n_mfcc; ++k) {
         float sum = 0.0f;
-        const float* current_dct_row = p_dct + (k * n_mels);
+        const float* RESTRICT current_dct_row = p_dct + (k * n_mels);
+        size_t n = 0;
+
+        #ifdef __ARM_NEON
+        // 1. Dùng 2 thanh ghi độc lập để triệt tiêu độ trễ (latency) của CPU
+        float32x4_t v_sum1 = vdupq_n_f32(0.0f);
+        float32x4_t v_sum2 = vdupq_n_f32(0.0f);
         
-		#if defined(__clang__)
-			#pragma unroll 4
-		#elif defined(__GNUC__)
-			#pragma GCC unroll 4
-		#endif
-        for (size_t n = 0; n < n_mels; ++n) {
+        // 2. VÒNG LẶP NEON MỞ CUỘN: Xử lý 8 bins mỗi chu kỳ
+        #if defined(__clang__)
+            #pragma unroll 2
+        #elif defined(__GNUC__)
+            #pragma GCC unroll 2
+        #endif
+        for (; n + 7 < n_mels; n += 8) { 
+            // Tải 8 giá trị Mel (vào 2 thanh ghi)
+            float32x4_t v_mel1 = vld1q_f32(&p_log_mels[n]);
+            float32x4_t v_mel2 = vld1q_f32(&p_log_mels[n + 4]);
+            
+            // Tải 8 giá trị DCT (vào 2 thanh ghi)
+            float32x4_t v_dct1 = vld1q_f32(&current_dct_row[n]);
+            float32x4_t v_dct2 = vld1q_f32(&current_dct_row[n + 4]);
+            
+            // Tính FMA ĐỘC LẬP (CPU sẽ chạy 2 lệnh này song song trên phần cứng)
+            v_sum1 = vmlaq_f32(v_sum1, v_mel1, v_dct1);
+            v_sum2 = vmlaq_f32(v_sum2, v_mel2, v_dct2);
+        }
+
+        // 3. Gộp 2 luồng tích lũy lại thành 1
+        v_sum1 = vaddq_f32(v_sum1, v_sum2);
+
+        // 4. Xử lý khối 4 phần tử dư (Nếu n_mels = 44, nó chạy 40 phần tử ở trên và 4 ở đây)
+        for (; n + 3 < n_mels; n += 4) {
+            float32x4_t v_mel = vld1q_f32(&p_log_mels[n]);
+            float32x4_t v_dct = vld1q_f32(&current_dct_row[n]);
+            v_sum1 = vmlaq_f32(v_sum1, v_mel, v_dct);
+        }
+
+        // 5. Cộng ngang (Horizontal Add) 4 phần tử cuối cùng
+        #if defined(__aarch64__)
+            sum += vaddvq_f32(v_sum1); 
+        #else
+            float temp[4];
+            vst1q_f32(temp, v_sum1);
+            sum += temp[0] + temp[1] + temp[2] + temp[3];
+        #endif
+        #endif
+
+        // 6. Fallback cho các phần tử ở cuối mảng (Ví dụ n_mels = 41,42,43)
+        for (; n < n_mels; ++n) {
             sum += p_log_mels[n] * current_dct_row[n]; 
         }
+        
         p_mfccs[k] = sum;
     }
 }

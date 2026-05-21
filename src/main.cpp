@@ -210,18 +210,52 @@ int main(int argc, char** argv) {
     const size_t HOP_SIZE = 400; 
     const int INFERENCE_HOP_FRAMES = 20; 
     int frames_since_last_inference = 0; 
-    bool is_first_inference = true; 
+    bool is_first_inference = true;
+
+	// Cấp phát sẵn 48000 phần tử (tương đương 3 giây audio ở 16kHz) để tránh Malloc/Free trên Heap
+    std::vector<float> sliding_buffer(48000, 0.0f);
+    size_t adapter_read_pos = 0;
+    size_t adapter_write_pos = 0;
 
     // 4. BỌC PROFILER VÀ CHUẨN BỊ CALLBACK TẠI VÒNG NGOÀI
     audio_hw.setAudioReadyCallback([&](const AudioData& data) {
         try {
             if (data.audio.empty()) return;
             
-            raw_audio_adapter.insert(raw_audio_adapter.end(), data.audio.begin(), data.audio.end());
-            size_t process_index = 0;
+            size_t new_data_size = data.audio.size();
+
+            // BƯỚC 1: KIỂM TRA TRÀN VÀ DỊCH CHUYỂN PHẦN DƯ (SLIDE)
+            // Nếu nạp thêm data mới mà vượt quá sức chứa, ta kéo phần dư về đầu
+            if (adapter_write_pos + new_data_size > sliding_buffer.size()) {
+                size_t residual = adapter_write_pos - adapter_read_pos;
+                
+                // Chỉ copy khối phần dư (luôn < HOP_SIZE) bằng memmove
+                if (residual > 0) {
+                    std::memmove(sliding_buffer.data(), 
+                                 sliding_buffer.data() + adapter_read_pos, 
+                                 residual * sizeof(float));
+                }
+                adapter_read_pos = 0;
+                adapter_write_pos = residual;
+                
+                // Đề phòng trường hợp hiếm: chunk mới lớn hơn cả tổng capacity
+                if (adapter_write_pos + new_data_size > sliding_buffer.size()) {
+                    sliding_buffer.resize(adapter_write_pos + new_data_size + HOP_SIZE);
+                }
+            }
             
-            while (raw_audio_adapter.size() - process_index >= HOP_SIZE) {
-                const float* chunk_ptr = raw_audio_adapter.data() + process_index;
+            // BƯỚC 2: COPY DATA MỚI VÀO BUFFER (Zero-Allocation)
+
+            std::memcpy(sliding_buffer.data() + adapter_write_pos, 
+                        data.audio.data(), 
+                        new_data_size * sizeof(float));
+            adapter_write_pos += new_data_size;
+            
+            size_t local_process_idx = 0; 
+
+            // BƯỚC 3: XỬ LÝ DSP BẰNG CON TRỎ TRỰC TIẾP
+            while (adapter_write_pos - adapter_read_pos >= HOP_SIZE) {
+                const float* chunk_ptr = sliding_buffer.data() + adapter_read_pos;
 
                 // --- BỌC PROFILER TẠI ĐÂY ---
                 system_profiler->start_task("MFCC_Extract");
@@ -242,11 +276,9 @@ int main(int argc, char** argv) {
                                 PipelineTrace trace;
                                 trace.features.assign(tensor_ptr, tensor_ptr + (16 * 41));
                                 
-                                double offset_ms = (process_index / 16000.0) * 1000.0;
+                                double offset_ms = (local_process_idx / 16000.0) * 1000.0;
                                 trace.capture_timestamp_ms = (data.timestamp * 1000.0) + offset_ms; 
                                 trace.dsp_latency_ms = data.audio_time_ms / (data.audio.size() / (float)HOP_SIZE);
-                                
-                                // Gán trực tiếp thời gian vừa đo được vào Trace
                                 trace.mfcc_latency_ms = current_mfcc_latency;
                                 
                                 g_ai_inference_queue.push(std::move(trace));
@@ -257,13 +289,10 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
-                process_index += HOP_SIZE;
+                adapter_read_pos += HOP_SIZE;    // Trượt đầu đọc
+                local_process_idx += HOP_SIZE;   // Tăng offset
             }
-
-            if (process_index > 0) {
-                raw_audio_adapter.erase(raw_audio_adapter.begin(), raw_audio_adapter.begin() + process_index);
-            }
-        } 
+        }
         catch (const std::exception& e) {
             system_logger->error("\033[1;31m[CRITICAL ERROR] Thread Callback Crash: " + std::string(e.what()) + "\033[0m");
         }
@@ -280,8 +309,8 @@ int main(int argc, char** argv) {
 
     #ifdef ENABLE_DEBUG_TOOLS
         // Nếu bạn đã tích hợp hàm get_and_reset_max_cb_latency() vào audio_capture
-        // uint64_t max_hw_latency = audio_hw.get_and_reset_max_cb_latency();
-        // system_logger->info("\033[1;32m[WATCHDOG] Max HW Latency: " + std::to_string(max_hw_latency) + " ns\033[0m");
+        uint64_t max_hw_latency = audio_hw.get_and_reset_max_cb_latency();
+        system_logger->info("\033[1;32m[WATCHDOG] Max HW Latency: " + std::to_string(max_hw_latency) + " ns\033[0m");
     #endif
 
         system_logger->info("[WATCHDOG] System OK | AI Q: " + std::to_string(g_ai_inference_queue.size()) + "/10 " + 
