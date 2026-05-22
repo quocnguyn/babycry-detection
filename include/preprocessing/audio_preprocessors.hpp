@@ -1,4 +1,4 @@
-// --- audio_processors.h ---
+// --- audio_processors.hpp ---
 #pragma once
 #include <vector>
 #include <memory>
@@ -38,13 +38,6 @@ private:
     float alpha_fade;
     float current_gain = 1.0f;
     float last_sample = 0.0f;
-
-    // --- CÁC HÀM HELPER MỚI ---
-    // Hàm 1: Tính toán tỷ lệ giao cắt điểm 0
-    double calculateZCR(const std::vector<float>& audio_chunk);
-
-    // Hàm 2: Áp dụng độ lợi có làm mượt
-    void applyEnvelopeSmoothing(std::vector<float>& audio_chunk, double zcr);
 
 public:
     ZCRGateProcessor(float threshold = 0.05f, float alpha_fade = 0.985f);

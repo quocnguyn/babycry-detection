@@ -1,51 +1,101 @@
 #pragma once
-#include <string>
-#include <vector>
+#include <cstdint>
 #include <cmath>
 
 namespace Config {
-    // SAMPLE_RATE = 16000
-    // N_MFCC = 16 
-    // FRAME_LENGTH_MS = 50 
-    // HOP_LENGTH_PERCENT = 0.5 
+	struct Audio;
+	// ==========================================
+    // 1. MODULE MFCC FEATURE EXTRACTION
+    // ==========================================
+    struct MFCC {
+		static constexpr uint32_t SAMPLE_RATE = 16000;
+        static constexpr uint16_t FRAME_LENGTH_MS = 50;
+        static constexpr float HOP_PERCENT = 0.5f;
+        
+        static constexpr uint16_t N_FFT = static_cast<uint16_t>(SAMPLE_RATE * 1e-3f * FRAME_LENGTH_MS);
+        static constexpr uint16_t TARGET_HOP = static_cast<uint16_t>(N_FFT * HOP_PERCENT);
+        
+        static constexpr uint8_t N_MELS = 40;
+        static constexpr uint8_t N_MFCC = 16;
+        static constexpr uint8_t TARGET_WIDTH = 41;
+    };
 
-    // N_FFT = int(SAMPLE_RATE * FRAME_LENGTH_MS / 1000)
-    // HOP_LENGTH = int(N_FFT * HOP_LENGTH_PERCENT)
-    // INPUT_SHAPE = (16, 41, 1)
-    // --- AUDIO CONFIG ---
-    constexpr size_t SAMPLE_RATE = 16000;
-    constexpr double FRAME_LENGTH_SEC = 1.0;
-    constexpr double OVERLAP_SEC = 0.5;
-    constexpr size_t HW_SAMPLE_RATE = 16000; // 48000;
-    constexpr size_t CHUNK_SAMPLES = static_cast<size_t>(OVERLAP_SEC * HW_SAMPLE_RATE);
-    constexpr size_t DOWNSAMPLE_FACTOR = HW_SAMPLE_RATE / SAMPLE_RATE;
-    // 2. Kích thước khối lấy từ phần cứng
-    
-    // --- NOISE REDUCTION CONFIG ---
-    constexpr double BPF_LOWCUT_FREQ = 250.0;
-    constexpr double BPF_HIGHCUT_FREQ = 4500.0;
-    constexpr double ZCR_MIN_THRESHOLD = 0.07;
-    
-    // --- AGC CONFIG ---
-    constexpr double TARGET_RMS = 0.05;
-    constexpr double MAX_GAIN = 10.0;
-    constexpr double MIN_GAIN = 0.1;
-    constexpr double ATTACK_TIME = 0.01;
-    constexpr double RELEASE_TIME = 0.5;
-    
-    inline double GetAlphaAttack() { return std::exp(-1.0 / (SAMPLE_RATE * ATTACK_TIME)); }
-    inline double GetAlphaRelease() { return std::exp(-1.0 / (SAMPLE_RATE * RELEASE_TIME)); }
-    
-    // --- MFCC CONFIG ---
-    // 1. Định nghĩa chuẩn đầu vào của AI
-    constexpr size_t FRAME_LENGTH_MS = 50;
-    constexpr size_t N_FFT = static_cast<size_t>(SAMPLE_RATE * 1e-3 * FRAME_LENGTH_MS);
-    
-    constexpr double HOP_PERCENT = 0.5; // 50% overlap
-    constexpr size_t MFCC_TARGET_HOP = static_cast<size_t>(N_FFT * HOP_PERCENT);
-    constexpr size_t N_MFCC = 16;
-    constexpr size_t HW_PROCESS_CHUNK = MFCC_TARGET_HOP * DOWNSAMPLE_FACTOR;
-    // --- PATHS ---
-    const std::string INFERENCE_LOG_PATH = "inference_logs";
-    const std::string SYSTEM_LOG_PATH = "system_logs";
+    // ==========================================
+    // 2. MODULE NOISE REDUCTION (DSP Filters)
+    // ==========================================
+    struct NoiseReduction {
+        static constexpr float BPF_LOWCUT_FREQ = 250.0f;
+        static constexpr float BPF_HIGHCUT_FREQ = 5000.0f;
+        static constexpr float ZCR_MIN_THRESHOLD = 0.07f;
+    };
+
+    // ==========================================
+    // 3. MODULE AUTO GAIN CONTROL (AGC)
+    // ==========================================
+    struct AGC {
+        static constexpr float TARGET_RMS = 0.05f;
+        static constexpr float MAX_GAIN = 10.0f;
+        static constexpr float MIN_GAIN = 0.1f;
+        static constexpr float ATTACK_TIME = 0.01f;
+        static constexpr float RELEASE_TIME = 0.5f;
+        
+        // Đã đổi kiểu trả về thành float để ăn khớp hoàn hảo với NEON vmulq_f32
+        static inline float getAlphaAttack() { 
+            return static_cast<float>(std::exp(-1.0 / (MFCC::SAMPLE_RATE * ATTACK_TIME))); 
+        }
+        static inline float getAlphaRelease() { 
+            return static_cast<float>(std::exp(-1.0 / (MFCC::SAMPLE_RATE * RELEASE_TIME))); 
+        }
+    };
+
+	// ==========================================
+    // 4. MODULE AUDIO CAPTURE
+    // ==========================================
+    struct Audio {
+        static constexpr uint32_t HW_SAMPLE_RATE = 16000;
+        static constexpr float FRAME_LENGTH_SEC = 1.0f;
+        static constexpr float OVERLAP_SEC = 0.5f;
+        
+        static constexpr uint32_t CHUNK_SAMPLES = static_cast<uint32_t>(OVERLAP_SEC * HW_SAMPLE_RATE);
+        static constexpr uint8_t DOWNSAMPLE_FACTOR = HW_SAMPLE_RATE / MFCC::SAMPLE_RATE;
+		static constexpr uint32_t HW_PROCESS_CHUNK = MFCC::TARGET_HOP * DOWNSAMPLE_FACTOR;
+        
+        static constexpr uint32_t SLIDING_BUFFER_CAPACITY = HW_SAMPLE_RATE * 3; 
+        static constexpr uint16_t LOCKFREE_BUFFER_SIZE = 200;
+        static constexpr uint16_t FETCH_TIMEOUT_MS = 5000; 
+    };
+	
+    // ==========================================
+    // 5. MODULE AI INFERENCE
+    // ==========================================
+    struct AI {
+		static constexpr uint8_t INFERENCE_HOP_FRAMES = 20;
+        static constexpr uint8_t WARMUP_RUNS = 5;
+        static constexpr uint8_t INFERENCE_QUEUE_SIZE = 10;
+		static constexpr uint32_t TENSOR_SIZE = MFCC::N_MFCC * MFCC::TARGET_WIDTH;
+    };
+
+    // ==========================================
+    // 6. MODULE THREAD SCHEDULING (Real-time)
+    // ==========================================
+    struct Threading {
+        static constexpr uint8_t CORE_AI = 1;
+        static constexpr uint8_t CORE_WATCHDOG = 3;
+        static constexpr uint8_t PRIO_AI = 0;         
+        static constexpr uint8_t PRIO_WATCHDOG = 50;  
+        static constexpr uint8_t AI_THREADS = 1;
+    };
+
+    // ==========================================
+    // 7. MODULE SYSTEM LOGGING / PATHS
+    // ==========================================
+    struct System {
+        static constexpr const char* INFERENCE_LOG_PATH = "inference_logs";
+        static constexpr const char* SYSTEM_LOG_PATH = "system_logs";
+        
+        static constexpr uint8_t OUTPUT_QUEUE_SIZE = 20;
+        static constexpr uint8_t WATCHDOG_SLEEP_SEC = 2;
+        static constexpr uint16_t QUEUE_POP_TIMEOUT_MS = 100;
+        static constexpr uint8_t LOG_HEARTBEAT_INTERVAL = 15;
+    };
 }

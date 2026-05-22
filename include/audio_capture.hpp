@@ -1,6 +1,7 @@
 #pragma once
 #include "moodycamel/readerwritercircularbuffer.h" // Thư viện Lock-free
 #include "logging/diagnostics.hpp"
+#include "config.hpp"
 #include <thread>
 #include <atomic>
 #include <vector>
@@ -14,8 +15,8 @@ struct AudioData {
 };
 
 struct AudioChunk {
-	float data[400];
-	unsigned long size;
+    float data[Config::Audio::HW_PROCESS_CHUNK]; 
+    unsigned long size;
 };
 
 // Định nghĩa kiểu Callback: Nhận 1 gói AudioData (1s), không trả về gì

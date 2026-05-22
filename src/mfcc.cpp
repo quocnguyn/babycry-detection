@@ -20,6 +20,7 @@
 // HELPER FUNCTIONS (An toàn theo chuẩn C++)
 // ==========================================
 
+namespace {
 /*
 EXPLAINATION:
 
@@ -46,20 +47,94 @@ Suy ra: E + M ≈ I / 2^23 => log2(x) ≈ (I / 2^23) - 126.9569643
 Cuối cùng, để đổi từ log2 sang log10, ta nhân với log10(2) ≈ 0.30102999566.
 
 */
-inline float fast_log10(float x) {
-    // Đọc 32 bits dưới dạng số nguyên I
-    uint32_t i;
-    std::memcpy(&i, &x, sizeof(i)); 
+	inline float fast_log10(float x) {
+		// Đọc 32 bits dưới dạng số nguyên I
+		uint32_t i;
+		std::memcpy(&i, &x, sizeof(i)); 
 
-    // Ép về lại kiểu float để chuẩn bị làm toán
-    float y = static_cast<float>(i);
+		// Ép về lại kiểu float để chuẩn bị làm toán
+		float y = static_cast<float>(i);
 
-    // log2 = I * 2^-23 - 126.9569643
-    y *= 1.1920928955078125e-7f;
-    y -= 126.9569643f;
+		// log2 = I * 2^-23 - 126.9569643
+		y *= 1.1920928955078125e-7f;
+		y -= 126.9569643f;
 
-    // log10(x) = log2(x) * log10(2)
-    return y * 0.30102999566f; 
+		// log10(x) = log2(x) * log10(2)
+		return y * 0.30102999566f; 
+	}
+
+	inline void complex_mag_squared(const kiss_fft_cpx* fft_out, float* power_spec, size_t num_bins) {
+		size_t j = 0;
+		#ifdef __ARM_NEON
+		// Tính 4 bins (gồm 8 giá trị float r, i) cùng lúc
+		for (; j + 3 < num_bins; j += 4) {
+			// Load 4 số phức {r0,i0, r1,i1} và {r2,i2, r3,i3}
+			float32x4x2_t v_cpx = vld2q_f32(reinterpret_cast<const float*>(&fft_out[j]));
+
+			// Bình phương phần thực và phần ảo
+			float32x4_t v_real_sq = vmulq_f32(v_cpx.val[0], v_cpx.val[0]);
+			float32x4_t v_imag_sq = vmulq_f32(v_cpx.val[1], v_cpx.val[1]);
+
+			// Cộng lại: R^2 + I^2
+			float32x4_t v_power = vaddq_f32(v_real_sq, v_imag_sq);
+
+			vst1q_f32(&power_spec[j], v_power);
+		}
+		#endif
+		// Xử lý nốt phần dư
+		for (; j < num_bins; ++j) {
+			power_spec[j] = (fft_out[j].r * fft_out[j].r) + (fft_out[j].i * fft_out[j].i);
+		}
+    }
+
+	inline float dot_product(const float* vec1, const float* vec2, size_t size) {
+        float sum = 0.0f;
+        size_t i = 0;
+
+#ifdef __ARM_NEON
+        float32x4_t v_sum1 = vdupq_n_f32(0.0f);
+        float32x4_t v_sum2 = vdupq_n_f32(0.0f);
+        
+        #if defined(__clang__)
+            #pragma unroll 2
+        #elif defined(__GNUC__)
+            #pragma GCC unroll 2
+        #endif
+        for (; i + 7 < size; i += 8) {
+			// Tải 8 giá trị Mel (vào 2 thanh ghi)
+            float32x4_t v_v1_1 = vld1q_f32(&vec1[i]);
+            float32x4_t v_v1_2 = vld1q_f32(&vec1[i + 4]);
+            
+			// Tải 8 giá trị DCT (vào 2 thanh ghi)
+            float32x4_t v_v2_1 = vld1q_f32(&vec2[i]);
+            float32x4_t v_v2_2 = vld1q_f32(&vec2[i + 4]);
+            
+            v_sum1 = vmlaq_f32(v_sum1, v_v1_1, v_v2_1);
+            v_sum2 = vmlaq_f32(v_sum2, v_v1_2, v_v2_2);
+        }
+
+        v_sum1 = vaddq_f32(v_sum1, v_sum2);
+
+		// 4. Xử lý khối 4 phần tử dư
+        for (; i + 3 < size; i += 4) {
+            float32x4_t v_v1 = vld1q_f32(&vec1[i]);
+            float32x4_t v_v2 = vld1q_f32(&vec2[i]);
+            v_sum1 = vmlaq_f32(v_sum1, v_v1, v_v2);
+        }
+
+		// 5. Cộng ngang (Horizontal Add) 4 phần tử cuối cùng
+		#if defined(__aarch64__)
+			sum += vaddvq_f32(v_sum1); 
+		#else
+			float32x2_t pair = vpadd_f32(vget_low_f32(v_sum1), vget_high_f32(v_sum1));
+			sum += vget_lane_f32(pair, 0) + vget_lane_f32(pair, 1);
+		#endif
+#endif
+        for (; i < size; ++i) {
+            sum += vec1[i] * vec2[i]; 
+        }
+        return sum;
+    }
 }
 
 // ==========================================
@@ -224,27 +299,9 @@ void MFCCPreprocessor::compute_power_spectrum() {
 		p_frame[j] = p_ring[j] * p_win[j];
 	}
     kiss_fftr(fft_config.get(), frame_buf.data(), fft_out_buf.data());
-	size_t j = 0;
-	#ifdef __ARM_NEON
-	// Tính 4 bins (gồm 8 giá trị float r, i) cùng lúc
-	for (; j + 3 < num_fft_bins; j += 4) {
-		// Load 4 số phức {r0,i0, r1,i1} và {r2,i2, r3,i3}
-		float32x4x2_t v_cpx = vld2q_f32(reinterpret_cast<const float*>(&fft_out_buf[j]));
 
-		// Bình phương phần thực và phần ảo
-		float32x4_t v_real_sq = vmulq_f32(v_cpx.val[0], v_cpx.val[0]);
-		float32x4_t v_imag_sq = vmulq_f32(v_cpx.val[1], v_cpx.val[1]);
-
-		// Cộng lại: R^2 + I^2
-		float32x4_t v_power = vaddq_f32(v_real_sq, v_imag_sq);
-
-		vst1q_f32(&power_spec_buf[j], v_power);
-	}
-	#endif
-	// Xử lý nốt phần dư
-	for (; j < num_fft_bins; ++j) {
-		power_spec_buf[j] = (fft_out_buf[j].r * fft_out_buf[j].r) + (fft_out_buf[j].i * fft_out_buf[j].i);
-	}
+	// Tính bình phương biên độ của phổ phức (R^2 + I^2) cho mỗi bin tần số
+	complex_mag_squared(fft_out_buf.data(), power_spec_buf.data(), num_fft_bins);
 }
 
 void MFCCPreprocessor::compute_log_mel_energies() {
@@ -286,59 +343,9 @@ void MFCCPreprocessor::compute_dct() {
 	for (size_t k = 0; k < n_mfcc; ++k) {
         float sum = 0.0f;
         const float* RESTRICT current_dct_row = p_dct + (k * n_mels);
-        size_t n = 0;
-
-        #ifdef __ARM_NEON
-        // 1. Dùng 2 thanh ghi độc lập để triệt tiêu độ trễ (latency) của CPU
-        float32x4_t v_sum1 = vdupq_n_f32(0.0f);
-        float32x4_t v_sum2 = vdupq_n_f32(0.0f);
         
-        // 2. VÒNG LẶP NEON MỞ CUỘN: Xử lý 8 bins mỗi chu kỳ
-        #if defined(__clang__)
-            #pragma unroll 2
-        #elif defined(__GNUC__)
-            #pragma GCC unroll 2
-        #endif
-        for (; n + 7 < n_mels; n += 8) { 
-            // Tải 8 giá trị Mel (vào 2 thanh ghi)
-            float32x4_t v_mel1 = vld1q_f32(&p_log_mels[n]);
-            float32x4_t v_mel2 = vld1q_f32(&p_log_mels[n + 4]);
-            
-            // Tải 8 giá trị DCT (vào 2 thanh ghi)
-            float32x4_t v_dct1 = vld1q_f32(&current_dct_row[n]);
-            float32x4_t v_dct2 = vld1q_f32(&current_dct_row[n + 4]);
-            
-            // Tính FMA ĐỘC LẬP (CPU sẽ chạy 2 lệnh này song song trên phần cứng)
-            v_sum1 = vmlaq_f32(v_sum1, v_mel1, v_dct1);
-            v_sum2 = vmlaq_f32(v_sum2, v_mel2, v_dct2);
-        }
-
-        // 3. Gộp 2 luồng tích lũy lại thành 1
-        v_sum1 = vaddq_f32(v_sum1, v_sum2);
-
-        // 4. Xử lý khối 4 phần tử dư (Nếu n_mels = 44, nó chạy 40 phần tử ở trên và 4 ở đây)
-        for (; n + 3 < n_mels; n += 4) {
-            float32x4_t v_mel = vld1q_f32(&p_log_mels[n]);
-            float32x4_t v_dct = vld1q_f32(&current_dct_row[n]);
-            v_sum1 = vmlaq_f32(v_sum1, v_mel, v_dct);
-        }
-
-        // 5. Cộng ngang (Horizontal Add) 4 phần tử cuối cùng
-        #if defined(__aarch64__)
-            sum += vaddvq_f32(v_sum1); 
-        #else
-            float temp[4];
-            vst1q_f32(temp, v_sum1);
-            sum += temp[0] + temp[1] + temp[2] + temp[3];
-        #endif
-        #endif
-
-        // 6. Fallback cho các phần tử ở cuối mảng (Ví dụ n_mels = 41,42,43)
-        for (; n < n_mels; ++n) {
-            sum += p_log_mels[n] * current_dct_row[n]; 
-        }
-        
-        p_mfccs[k] = sum;
+		// Tính tích vô hướng giữa mảng Mel và hàng DCT
+        p_mfccs[k] = dot_product(p_log_mels, current_dct_row, n_mels);
     }
 }
 

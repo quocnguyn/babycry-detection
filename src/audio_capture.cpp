@@ -19,7 +19,7 @@ double getCurrentTimeSec() {
 // Khởi tạo constructor với DI
 AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device_id, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler)
     : stop_event_(stop_event), device_id_(device_id), stream_(nullptr),
-      lockfree_buffer_(200), on_audio_ready_(nullptr),
+      lockfree_buffer_(Config::Audio::LOCKFREE_BUFFER_SIZE), on_audio_ready_(nullptr),
       logger_(std::move(logger)), profiler_(std::move(profiler)) 
 {
     PaError err = Pa_Initialize();
@@ -124,11 +124,11 @@ void AudioCaptureThread::run() {
     inputParameters.suggestedLatency = deviceInfo->defaultHighInputLatency;
     inputParameters.hostApiSpecificStreamInfo = nullptr;
 
-    unsigned long framesPerBuffer = Config::HW_PROCESS_CHUNK; 
+    unsigned long framesPerBuffer = Config::Audio::HW_PROCESS_CHUNK; 
     
     // 4. Mở luồng thu âm
     PaError err = Pa_OpenStream(&stream_, &inputParameters, nullptr, 
-                                Config::HW_SAMPLE_RATE, framesPerBuffer, 
+                                Config::Audio::HW_SAMPLE_RATE, framesPerBuffer, 
                                 paClipOff, paCallback, this);
     
     if (err != paNoError) {
@@ -147,8 +147,8 @@ void AudioCaptureThread::run() {
     procs.push_back(std::make_shared<AutoGainControlProcessor>());
     AudioPipelineProcessor dsp_pipeline(procs);
 
-    // Ở 48kHz, nửa giây là 24.000 mẫu. Gom đủ rồi mới chạy hạ tần.
-    std::vector<float> local_chunk(Config::HW_PROCESS_CHUNK, 0.0f);   
+    // Ở 16kHz, nửa giây là 8.000 mẫu.
+    std::vector<float> local_chunk(Config::Audio::HW_PROCESS_CHUNK, 0.0f);   
 
     logger_->info("Da vao vong lap xu ly DSP...");
 
@@ -160,7 +160,7 @@ void AudioCaptureThread::run() {
 		AudioChunk chunk;
 		
 		// Chờ lấy nguyên một gói dữ liệu ra khỏi queue
-		if (lockfree_buffer_.wait_dequeue_timed(chunk, std::chrono::milliseconds(5000))) {
+		if (lockfree_buffer_.wait_dequeue_timed(chunk, std::chrono::milliseconds(Config::Audio::FETCH_TIMEOUT_MS))) {
 			
 			// Bơm dữ liệu từ struct vào mảng xử lý cục bộ
 			std::memcpy(local_chunk.data(), chunk.data, chunk.size * sizeof(float));
@@ -206,7 +206,9 @@ void AudioCaptureThread::run() {
     int heartbeat = 0;
     while (!stop_event_.load(std::memory_order_relaxed)) {
         if (!fetch_audio_chunk()) break; 
-        if (++heartbeat % 15 == 0) logger_->info("DSP Thread van dang hut du lieu tu Mic...");
+        if (++heartbeat % Config::System::LOG_HEARTBEAT_INTERVAL == 0) {
+			logger_->info("DSP Thread van dang hut du lieu tu Mic...");
+		}
         process_and_dispatch();
     }
     if (stream_) Pa_AbortStream(stream_);

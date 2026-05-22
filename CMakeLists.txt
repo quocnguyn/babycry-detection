@@ -64,6 +64,7 @@ add_executable(main_app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/audio_capture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/output_handler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inference_engine.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/audio_stream_adapter.cpp
     ${DEBUG_SOURCES} # <-- Chèn các file debug vào đây nếu được bật
 )
 
