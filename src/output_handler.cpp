@@ -1,4 +1,5 @@
 #include "output_handler.hpp"
+#include "config.hpp"
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -24,8 +25,11 @@ double getPerfCounterSec() {
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
 OutputThread::OutputThread(
     ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event,
-    std::string log_file, bool enable_filtering, bool enable_alerts, std::shared_ptr<ILogger> logger)
-    : output_queue_(output_queue), stop_event_(stop_event), log_file_(log_file), enable_filtering_(enable_filtering), enable_alerts_(enable_alerts), logger_(logger) {
+    const OutputConfig& config, std::shared_ptr<ILogger> logger
+) : output_queue_(output_queue), stop_event_(stop_event),
+	log_file_(config.log_file), enable_filtering_(config.enable_filtering), 
+	enable_sliding_window_(config.enable_sliding_window), logger_(logger) 
+{
     
     std::ofstream file(log_file_, std::ios::out);
     if (file.is_open()) {
@@ -40,7 +44,7 @@ OutputThread::OutputThread(
 void OutputThread::run() {
     logger_->info("Starting output module...");
 
-    logger_->info("         - Alert Logic (" + std::to_string(MIN_FRAMES_ALERT) + " frames / " + std::to_string(TIME_WINDOW_SEC) + "s): " + std::string(enable_alerts_ ? "ON" : "OFF") + "\n");
+    logger_->info("         - Sliding Window Logic (" + std::to_string(Config::Output::MIN_FRAMES_ALERT) + " frames / " + std::to_string(Config::Output::TIME_WINDOW_SEC) + "s): " + std::string(enable_sliding_window_ ? "ON" : "OFF") + "\n");
     logger_->info("         - Advanced Filtering (EMA+Hysteresis): " + std::string(enable_filtering_ ? "ON" : "OFF") + "\n");
 
     std::ofstream file(log_file_, std::ios::app);
@@ -57,12 +61,12 @@ void OutputThread::run() {
         // =================================================================
         if (enable_filtering_) {
             // 1. Chạy qua bộ lọc nếu được kích hoạt
-            smoothed_prob = (ALPHA_SMOOTH * res.prob) + ((1.0 - ALPHA_SMOOTH) * smoothed_prob);
+            smoothed_prob = (Config::Output::ALPHA_SMOOTH * res.prob) + ((1.0 - Config::Output::ALPHA_SMOOTH) * smoothed_prob);
 
-            if (!is_crying_state && smoothed_prob >= THRESHOLD_TRIGGER) {
+            if (!is_crying_state && smoothed_prob >= Config::Output::THRESHOLD_TRIGGER) {
                 is_crying_state = true;  
             } 
-            else if (is_crying_state && smoothed_prob <= THRESHOLD_RELEASE) {
+            else if (is_crying_state && smoothed_prob <= Config::Output::THRESHOLD_RELEASE) {
                 is_crying_state = false; 
             }
             res.status = is_crying_state ? "Crying" : "Normal";
@@ -70,7 +74,7 @@ void OutputThread::run() {
         else {
             // 2. Chạy thô (Raw Mode) - Quyết định ngay bằng ngưỡng 0.5 cơ bản
             smoothed_prob = res.prob; // Ghi log bằng raw prob luôn
-            res.status = (res.prob >= 0.50) ? "Crying" : "Normal";
+            res.status = (res.prob >= Config::Output::THRESHOLD_TRIGGER) ? "Crying" : "Normal";
         }
         
         // =================================================================
@@ -96,7 +100,7 @@ void OutputThread::run() {
         }
 
         // --- ALERT LOGIC ---
-        if (!enable_alerts_ && res.status == "Crying") {
+        if (!enable_sliding_window_ && res.status == "Crying") {
             logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
         }
         else {
@@ -104,11 +108,11 @@ void OutputThread::run() {
                 cry_timestamps.push_back(current_time);
             }
 
-            while (!cry_timestamps.empty() && (current_time - cry_timestamps.front() > TIME_WINDOW_SEC)) {
+            while (!cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
                 cry_timestamps.pop_front();
             }
 
-            if (cry_timestamps.size() >= MIN_FRAMES_ALERT) {
+            if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
                 logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
                 cry_timestamps.clear();
             }

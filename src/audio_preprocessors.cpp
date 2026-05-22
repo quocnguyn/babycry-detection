@@ -83,7 +83,7 @@ namespace {
 #ifdef __ARM_NEON
 		// Khởi tạo zero crossing count vector cho 4 phần tử cùng lúc
         uint32x4_t v_zc_count = vdupq_n_u32(0);
-		
+
         for (; i + 3 < size; i += 4) {
 			// Khởi tạo 2 vector chứa 4 mẫu âm thanh lệch nhau 1 vị trí
 			float32x4_t v_prev = vld1q_f32(&data[i - 1]); // v_prev = {x[i-1], x[i], x[i+1], x[i+2]} 
@@ -178,10 +178,8 @@ namespace {
 }
 // ==============================
 
-AutoGainControlProcessor::AutoGainControlProcessor() {
-    alpha_attack = Config::AGC::getAlphaAttack();
-    alpha_release = Config::AGC::getAlphaRelease();
-}
+AutoGainControlProcessor::AutoGainControlProcessor()
+ : alpha_attack(Config::AGC::ALPHA_ATTACK), alpha_release(Config::AGC::ALPHA_RELEASE) {}
 
 void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
     size_t size = audio_chunk.size();

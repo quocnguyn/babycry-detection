@@ -66,37 +66,40 @@ void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> l
     const int WARMUP_RUNS = Config::AI::WARMUP_RUNS; 
 
     while (!g_stop_event.load(std::memory_order_relaxed)) {
-        auto trace_opt = g_ai_inference_queue.pop(Config::System::QUEUE_POP_TIMEOUT_MS); 
+        std::optional<PipelineTrace> trace_opt = g_ai_inference_queue.pop(Config::System::QUEUE_POP_TIMEOUT_MS); 
         
-        if (trace_opt) {
-            PipelineTrace& trace = *trace_opt;
-            inference_count++;
-            
-            profiler->start_task("AI_Inference");
-            const auto* results = engine.predict(trace.features);
-            double ai_latency_ms = profiler->end_task("AI_Inference");
+		// Nếu không lấy được trace nào (timeout), tiếp tục vòng lặp để kiểm tra stop_event
+        if (!trace_opt.has_value()) continue;
 
-            if (results && !results->empty()) {
-                double cry_probability = (*results)[0][0];
+		PipelineTrace& trace = *trace_opt;
+		inference_count++;
+		
+		profiler->start_task("AI_Inference");
+		const auto* results = engine.predict(trace.features);
+		double ai_latency_ms = profiler->end_task("AI_Inference");
 
-                OutputData out_data;
-                out_data.audio_time_ms = trace.dsp_latency_ms;
-                out_data.mfcc_time_ms  = trace.mfcc_latency_ms;
-                out_data.infer_time_ms = ai_latency_ms;
-                out_data.capture_time  = trace.capture_timestamp_ms / 1000.0; 
-                out_data.status = "Raw"; 
-                out_data.prob = cry_probability;
-                out_data.diagnosis = "BabyCry";
-                out_data.diag_prob = cry_probability; 
+		// Nếu kết quả trả về không hợp lệ hoặc rỗng, bỏ qua và tiếp tục vòng lặp
+		if (results == nullptr || results->empty()) continue;
 
-                g_output_queue.push(std::move(out_data));
-                
-                if (inference_count <= WARMUP_RUNS) {
-                    logger->info("\033[1;33m[WARM-UP]\033[0m Frame #" + std::to_string(inference_count) + 
-                                 " | Prob: " + std::to_string(cry_probability));
-                }
-            }
-        }
+		double cry_probability = (*results)[0][0];
+		OutputData out_data;
+
+		out_data.audio_time_ms = trace.dsp_latency_ms;
+		out_data.mfcc_time_ms  = trace.mfcc_latency_ms;
+		out_data.infer_time_ms = ai_latency_ms;
+		out_data.capture_time  = trace.capture_timestamp_ms / 1000.0; 
+		out_data.status = "Raw"; 
+		out_data.prob = cry_probability;
+		out_data.diagnosis = "BabyCry";
+		out_data.diag_prob = cry_probability; 
+
+		g_output_queue.push(std::move(out_data));
+		
+		// --- WARM-UP LOGGING: Chỉ log 5 lần đầu để tránh spam ---
+		if (inference_count > WARMUP_RUNS) continue;
+
+		logger->info("\033[1;33m[WARM-UP]\033[0m Frame #" + std::to_string(inference_count) + 
+						" | Prob: " + std::to_string(cry_probability));
     }
 }
 
@@ -156,8 +159,12 @@ int main(int argc, char** argv) {
         tflite_model = argv[1];
     }
 
+	OutputConfig out_cfg;
+	out_cfg.log_file = "crying_log.csv";
+	out_cfg.enable_filtering = true;
+	out_cfg.enable_sliding_window = false;
     // 3. KHỞI TẠO OUTPUT & AI
-    OutputThread output_module(g_output_queue, g_stop_event, "crying_log.csv", true, false, system_logger);
+    OutputThread output_module(g_output_queue, g_stop_event, out_cfg, system_logger);
     output_module.start();
 
     std::thread ai_thread(ai_inference_task, tflite_model, system_logger, system_profiler);
@@ -177,7 +184,6 @@ int main(int argc, char** argv) {
     FeatureWindow feature_window(mfcc_params.mfcc, mfcc_params.target_width);
     
     const size_t HOP_SIZE = Config::MFCC::TARGET_HOP; 
-    const int INFERENCE_HOP_FRAMES = Config::AI::INFERENCE_HOP_FRAMES; 
     int frames_since_last_inference = 0; 
     bool is_first_inference = true;
 

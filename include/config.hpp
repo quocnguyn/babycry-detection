@@ -18,6 +18,8 @@ namespace Config {
         static constexpr uint8_t N_MELS = 40;
         static constexpr uint8_t N_MFCC = 16;
         static constexpr uint8_t TARGET_WIDTH = 41;
+
+		static constexpr float PREEMPHASIS_COEFF = 0.90f;
     };
 
     // ==========================================
@@ -39,13 +41,13 @@ namespace Config {
         static constexpr float ATTACK_TIME = 0.01f;
         static constexpr float RELEASE_TIME = 0.5f;
         
-        // Đã đổi kiểu trả về thành float để ăn khớp hoàn hảo với NEON vmulq_f32
-        static inline float getAlphaAttack() { 
-            return static_cast<float>(std::exp(-1.0 / (MFCC::SAMPLE_RATE * ATTACK_TIME))); 
-        }
-        static inline float getAlphaRelease() { 
-            return static_cast<float>(std::exp(-1.0 / (MFCC::SAMPLE_RATE * RELEASE_TIME))); 
-        }
+		static inline const float ALPHA_ATTACK = static_cast<float>(
+			std::exp(-1.0 / (MFCC::SAMPLE_RATE * ATTACK_TIME))
+		);
+
+        static inline const float ALPHA_RELEASE = static_cast<float>(
+			std::exp(-1.0 / (MFCC::SAMPLE_RATE * RELEASE_TIME))
+		);
     };
 
 	// ==========================================
@@ -75,8 +77,21 @@ namespace Config {
 		static constexpr uint32_t TENSOR_SIZE = MFCC::N_MFCC * MFCC::TARGET_WIDTH;
     };
 
+	// ==========================================
+    // 6. MODULE OUTPUT & ALERTING
     // ==========================================
-    // 6. MODULE THREAD SCHEDULING (Real-time)
+	struct Output {
+		static constexpr float ALPHA_SMOOTH = 0.5f;
+		static constexpr float THRESHOLD_TRIGGER = 0.5f;
+		static constexpr float THRESHOLD_RELEASE = 0.3f;
+		static constexpr float RAW_PROB_THRESHOLD = 0.5f;
+
+		static constexpr uint32_t TIME_WINDOW_SEC = 4; 
+		static constexpr uint8_t MIN_FRAMES_ALERT = 3; 
+	};
+
+    // ==========================================
+    // 7. MODULE THREAD SCHEDULING (Real-time)
     // ==========================================
     struct Threading {
         static constexpr uint8_t CORE_AI = 1;
@@ -87,7 +102,7 @@ namespace Config {
     };
 
     // ==========================================
-    // 7. MODULE SYSTEM LOGGING / PATHS
+    // 8. MODULE SYSTEM LOGGING / PATHS
     // ==========================================
     struct System {
         static constexpr const char* INFERENCE_LOG_PATH = "inference_logs";

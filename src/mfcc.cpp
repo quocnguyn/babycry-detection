@@ -6,7 +6,8 @@
 #include <stdexcept>
 #include <limits>
 #include <arm_neon.h>
-#include "dsp_constants.hpp" // Nhúng ma trận tĩnh từ Python
+#include "dsp_constants.hpp"
+#include "config.hpp"
 
 #if defined(__GNUC__) || defined(__clang__)
   #define RESTRICT __restrict__
@@ -363,9 +364,9 @@ const std::vector<float>* MFCCPreprocessor::extract_features(const float* raw_au
     const float* RESTRICT p_raw = raw_audio_data;
     
     // Áp dụng hệ số 0.90f như thiết kế ban đầu của bạn
-    p_tail[0] = p_raw[0] - 0.90f * prev_sample;
+    p_tail[0] = p_raw[0] - Config::MFCC::PREEMPHASIS_COEFF * prev_sample;
     for (size_t i = 1; i < hop_length; ++i) {
-        p_tail[i] = p_raw[i] - 0.90f * p_raw[i - 1];
+        p_tail[i] = p_raw[i] - Config::MFCC::PREEMPHASIS_COEFF * p_raw[i - 1];
     }
     prev_sample = p_raw[hop_length - 1];
 
