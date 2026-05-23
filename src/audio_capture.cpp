@@ -7,9 +7,9 @@
 #include <deque>
 #include <cstring>
 
-double getCurrentTimeSec() {
+float getCurrentTimeSec() {
     auto now = std::chrono::high_resolution_clock::now();
-    return std::chrono::duration<double>(now.time_since_epoch()).count();
+    return std::chrono::duration<float>(now.time_since_epoch()).count();
 }
 
 // ---------------------------------------------------------
@@ -174,7 +174,7 @@ void AudioCaptureThread::run() {
     // ------------------------------------------------------------------
     auto process_and_dispatch = [&]() {
         profiler_->start_task("Audio_DSP");
-        double capture_time = getCurrentTimeSec();
+        float capture_time = getCurrentTimeSec();
         auto start_audio_process = std::chrono::high_resolution_clock::now();
 
         // 1. DSP Pipeline
@@ -185,7 +185,7 @@ void AudioCaptureThread::run() {
         dsp_pipeline.process(local_chunk);
 
         auto end_audio_process = std::chrono::high_resolution_clock::now();
-        double audio_time_ms = std::chrono::duration<double, std::milli>(end_audio_process - start_audio_process).count();
+        float audio_time_ms = std::chrono::duration<float, std::milli>(end_audio_process - start_audio_process).count();
             
         // Đóng gói và Gửi đi
         AudioData data;
@@ -193,9 +193,7 @@ void AudioCaptureThread::run() {
         data.timestamp = capture_time;
         data.audio_time_ms = audio_time_ms;
 
-        if (on_audio_ready_) {
-            on_audio_ready_(data);
-        }
+        if (on_audio_ready_) { on_audio_ready_(data); }
         profiler_->end_task("Audio_DSP");
     };
 
@@ -206,20 +204,12 @@ void AudioCaptureThread::run() {
     int heartbeat = 0;
     while (!stop_event_.load(std::memory_order_relaxed)) {
         if (!fetch_audio_chunk()) break; 
-        if (++heartbeat % Config::System::LOG_HEARTBEAT_INTERVAL == 0) {
-			logger_->info("DSP Thread van dang hut du lieu tu Mic...");
-		}
+        if (++heartbeat % Config::System::LOG_HEARTBEAT_INTERVAL != 0) continue;
+		logger_->info("DSP Thread van dang hut du lieu tu Mic...");
         process_and_dispatch();
     }
     if (stream_) Pa_AbortStream(stream_);
 }
 
-void AudioCaptureThread::start() {
-    thread_ = std::thread(&AudioCaptureThread::run, this);
-}
-
-void AudioCaptureThread::join() {
-    if (thread_.joinable()) {
-        thread_.join();
-    }
-}
+void AudioCaptureThread::start() { thread_ = std::thread(&AudioCaptureThread::run, this); }
+void AudioCaptureThread::join() { if (thread_.joinable()) thread_.join(); }

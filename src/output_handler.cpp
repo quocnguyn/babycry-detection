@@ -16,10 +16,10 @@ std::string getFormattedTimestamp() {
     return oss.str();
 }
 
-double getPerfCounterSec() {
+float getPerfCounterSec() {
     auto now = std::chrono::high_resolution_clock::now();
     auto duration = now.time_since_epoch();
-    return std::chrono::duration<double>(duration).count();
+    return std::chrono::duration<float>(duration).count();
 }
 
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
@@ -54,14 +54,14 @@ void OutputThread::run() {
         if (!opt_res) continue;
 
         OutputData res = opt_res.value();
-        double current_time = getPerfCounterSec();
+        float current_time = getPerfCounterSec();
 
         // =================================================================
         // LOGIC QUYẾT ĐỊNH TRẠNG THÁI KHÓC/NÍN (DECOUPLED)
         // =================================================================
         if (enable_filtering_) {
             // 1. Chạy qua bộ lọc nếu được kích hoạt
-            smoothed_prob = (Config::Output::ALPHA_SMOOTH * res.prob) + ((1.0 - Config::Output::ALPHA_SMOOTH) * smoothed_prob);
+            smoothed_prob = Config::Output::ALPHA_SMOOTH * (res.prob - smoothed_prob) + smoothed_prob;
 
             if (!is_crying_state && smoothed_prob >= Config::Output::THRESHOLD_TRIGGER) {
                 is_crying_state = true;  
@@ -79,9 +79,9 @@ void OutputThread::run() {
         
         // =================================================================
 
-        double e2e_latency = 0.0;
+        float e2e_latency = 0.0f;
         if (res.capture_time > 0) {
-            e2e_latency = (current_time - res.capture_time) * 1000.0;
+            e2e_latency = (current_time - res.capture_time) * 1000.0f;
         }
 
         if (file.is_open()) {
@@ -102,21 +102,21 @@ void OutputThread::run() {
         // --- ALERT LOGIC ---
         if (!enable_sliding_window_ && res.status == "Crying") {
             logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
+			return;
         }
-        else {
-            if (res.status == "Crying") {
-                cry_timestamps.push_back(current_time);
-            }
+		
+		if (res.status == "Crying") {
+			cry_timestamps.push_back(current_time);
+		}
 
-            while (!cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
-                cry_timestamps.pop_front();
-            }
+		while (!cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
+			cry_timestamps.pop_front();
+		}
 
-            if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
-                logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
-                cry_timestamps.clear();
-            }
-        }
+		if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
+			logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
+			cry_timestamps.clear();
+		}
     }
 }
 

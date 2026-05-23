@@ -1,6 +1,6 @@
 #pragma once
 #include "diagnostics.hpp"
-#include "thread_safe_queue.hpp"
+#include "../thread_safe_queue.hpp"
 #include <thread>
 #include <atomic>
 #include <fstream>
@@ -21,7 +21,7 @@ private:
 
 public:
     AsyncLogger();
-    ~AsyncLogger();
+    ~AsyncLogger() noexcept;
     void info(const std::string& msg) override;
     void warn(const std::string& msg) override;
     void error(const std::string& msg) override;
@@ -33,16 +33,16 @@ private:
     std::atomic<bool> is_running_;
     std::thread hw_thread_;
     std::ofstream hw_file_;
-    std::map<std::string, double> start_times_;
+    std::map<std::string, float> start_times_;
     std::mutex mtx_;
     std::shared_ptr<ILogger> logger_; // Gắn logger để in latency
     void hw_loop();
-    double get_temperature();
-    double get_ram_usage_mb();
+    float get_temperature();
+    float get_ram_usage_mb();
 
 public:
     AsyncProfiler(std::shared_ptr<ILogger> logger);
-    ~AsyncProfiler();
+    ~AsyncProfiler() noexcept;
     void start_task(const std::string& task_name) override;
-    double end_task(const std::string& task_name) override;
+    float end_task(const std::string& task_name) override;
 };

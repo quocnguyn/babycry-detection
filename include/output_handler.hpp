@@ -8,14 +8,14 @@
 #include <deque>
 
 struct OutputData {
-    double audio_time_ms;
-    double mfcc_time_ms;
-    double infer_time_ms;
-    double capture_time;
+    float audio_time_ms;
+    float mfcc_time_ms;
+    float infer_time_ms;
+    float capture_time;
     std::string status;
-    double prob;
+    float prob;
     std::string diagnosis;
-    double diag_prob;
+    float diag_prob;
 };
 
 struct OutputConfig {
@@ -31,15 +31,15 @@ private:
     std::string log_file_;
     std::thread thread_;
     
-    std::vector<double> audio_latencies, mfcc_latencies, infer_latencies, e2e_latencies;
+    std::vector<float> audio_latencies, mfcc_latencies, infer_latencies, e2e_latencies;
     int sample_count = 0;
-    std::deque<double> cry_timestamps;
+    std::deque<float> cry_timestamps;
     std::shared_ptr<ILogger> logger_;
 
     // --- CƠ CHẾ LỌC NHIỄU (DECOUPLED) ---
     bool enable_filtering_; // Cờ bật/tắt Hysteresis & EMA
     bool enable_sliding_window_ = true; // Cờ bật/tắt cửa sổ trượt (dựa trên số lượng khung khóc trong cửa sổ thời gian)
-    double smoothed_prob = 0.0;
+    float smoothed_prob = 0.0f;
     bool is_crying_state = false;
 
     void run();

@@ -12,10 +12,10 @@ public:
 
 class AutoGainControlProcessor : public AudioProcessor {
 private:
-    double current_gain = 1.0;
-    double smoothed_rms = 0.0;
-    double alpha_attack;
-    double alpha_release;
+    float current_gain = 1.0f;
+    float smoothed_rms = 0.0f;
+    float alpha_attack;
+    float alpha_release;
 public:
     AutoGainControlProcessor();
     void process(std::vector<float>& audio_chunk) override;

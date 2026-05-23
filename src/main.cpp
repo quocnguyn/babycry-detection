@@ -49,11 +49,11 @@ void set_thread_affinity_and_priority(pthread_t native_thread, int core_id, int 
     CPU_SET(core_id, &cpuset);
     pthread_setaffinity_np(native_thread, sizeof(cpu_set_t), &cpuset);
 
-    if (policy == SCHED_FIFO || policy == SCHED_RR) {
-        sched_param param;
-        param.sched_priority = priority;
-        pthread_setschedparam(native_thread, policy, &param);
-    }
+    if (policy != SCHED_FIFO && policy != SCHED_RR) return;
+	
+	sched_param param;
+	param.sched_priority = priority;
+	pthread_setschedparam(native_thread, policy, &param);
 }
 
 void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler) {
@@ -81,7 +81,7 @@ void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> l
 		// Nếu kết quả trả về không hợp lệ hoặc rỗng, bỏ qua và tiếp tục vòng lặp
 		if (results == nullptr || results->empty()) continue;
 
-		double cry_probability = (*results)[0][0];
+		float cry_probability = (*results)[0][0];
 		OutputData out_data;
 
 		out_data.audio_time_ms = trace.dsp_latency_ms;
@@ -205,7 +205,8 @@ int main(int argc, char** argv) {
     system_logger->info("[SYS] Khoi dong luong thu am Hard-RT...");
     audio_hw.start();
 
-    set_thread_affinity_and_priority(pthread_self(), Config::Threading::CORE_WATCHDOG, Config::Threading::PRIO_WATCHDOG, SCHED_RR);
+    set_thread_affinity_and_priority(pthread_self(), Config::Threading::CORE_WATCHDOG,
+									 Config::Threading::PRIO_WATCHDOG, SCHED_RR);
 
     while (!g_stop_event.load(std::memory_order_relaxed)) {
         std::this_thread::sleep_for(std::chrono::seconds(Config::System::WATCHDOG_SLEEP_SEC));

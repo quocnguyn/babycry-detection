@@ -10,8 +10,8 @@
 
 struct AudioData {
     std::vector<float> audio;
-    double timestamp;
-    double audio_time_ms;
+    float timestamp;
+    float audio_time_ms;
 };
 
 struct AudioChunk {

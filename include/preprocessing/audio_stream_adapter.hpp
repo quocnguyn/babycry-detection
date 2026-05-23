@@ -10,9 +10,9 @@
 // Chuyển struct này từ main.cpp sang đây
 struct PipelineTrace {
     std::vector<float> features;        
-    double capture_timestamp_ms;        
-    double dsp_latency_ms;              
-    double mfcc_latency_ms;             
+    float capture_timestamp_ms;        
+    float dsp_latency_ms;              
+    float mfcc_latency_ms;             
 };
 
 class AudioStreamAdapter {

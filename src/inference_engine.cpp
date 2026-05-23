@@ -187,11 +187,12 @@ const std::vector<std::vector<float>>* InferenceEngine::predict(const std::vecto
             float prob = (output_data[0] - config.zero_point) * config.scale;
             cached_results[task_idx][0] = 1.0f - prob; // negative class
             cached_results[task_idx][1] = prob;        // positive class
-        } else {
-            for (int i = 0; i < config.num_classes; ++i) {
-                cached_results[task_idx][i] = (output_data[i] - config.zero_point) * config.scale;
-            }
+			continue;
         }
+		
+		for (int i = 0; i < config.num_classes; ++i) {
+			cached_results[task_idx][i] = (output_data[i] - config.zero_point) * config.scale;
+		}
     }
     return &cached_results; // Trả về con trỏ tới dữ liệu hợp lệ
 }

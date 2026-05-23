@@ -42,8 +42,8 @@ void AudioStreamAdapter::process_single_hop(const float* chunk_ptr, const AudioD
     PipelineTrace trace;
     trace.features.assign(tensor_ptr, tensor_ptr + Config::AI::TENSOR_SIZE);
     
-    double offset_ms = (local_process_idx / static_cast<double>(Config::MFCC::SAMPLE_RATE)) * 1000.0;
-    trace.capture_timestamp_ms = (data.timestamp * 1000.0) + offset_ms; 
+    float offset_ms = (local_process_idx / static_cast<float>(Config::MFCC::SAMPLE_RATE)) * 1000.0f;
+    trace.capture_timestamp_ms = (data.timestamp * 1000.0f) + offset_ms; 
     trace.dsp_latency_ms = data.audio_time_ms / (data.audio.size() / static_cast<float>(Config::MFCC::TARGET_HOP));
     trace.mfcc_latency_ms = current_mfcc_latency;
     

@@ -20,8 +20,12 @@ namespace {
 		return i >> 31;
 	}
 
-	inline double sum_of_squares(const float* data, size_t size) {
-        double sum = 0.0;
+	inline void calculate_smoothed_rms(float &previous_rms, const float &current_rms, const float &alpha) {
+		previous_rms = alpha * (previous_rms - current_rms) + current_rms;
+	}
+
+	inline float sum_of_squares(const float* data, size_t size) {
+        float sum = 0.0f;
         size_t i = 0;
 #ifdef __ARM_NEON
 		// Khởi tạo thanh ghi vector chứa 4 số 0.0f để cộng dồn
@@ -42,7 +46,7 @@ namespace {
     #endif
 #endif
 		// Xử lý các phần tử lẻ còn sót lại ở cuối mảng (nếu size không chia hết cho 4)
-        for (; i < size; ++i) { sum += static_cast<double>(data[i]) * data[i]; }
+        for (; i < size; ++i) { sum += data[i] * data[i]; }
         return sum;
     }
 
@@ -64,7 +68,7 @@ namespace {
         }
 #endif
 		// Xử lý nốt các phần tử lẻ còn sót lại (nếu kích thước chunk không chia hết cho 4)
-        for (; i < size; ++i) { data[i] = std::clamp(data[i] * gain, -1.0f, 1.0f); }
+        for (; i < size; ++i) { data[i] = std::clamp<float>(data[i] * gain, -1.0f, 1.0f); }
     }
 
 	inline double calculate_zcr(const float* data, size_t size, float last_sample) {
@@ -183,18 +187,14 @@ AutoGainControlProcessor::AutoGainControlProcessor()
 
 void AutoGainControlProcessor::process(std::vector<float>& audio_chunk) {
     size_t size = audio_chunk.size();
-    double sum_sq = sum_of_squares(audio_chunk.data(), size);
+    float sum_sq = sum_of_squares(audio_chunk.data(), size);
 
-    double current_rms = std::sqrt(sum_sq / size);
-    if (current_rms < 1e-6) current_rms = 1e-6;
+    float current_rms = sqrtf(sum_sq / size);
+    if (current_rms < 1e-6f) current_rms = 1e-6f;
 
-    if (current_rms > smoothed_rms) {
-        smoothed_rms = alpha_attack * smoothed_rms + (1 - alpha_attack) * current_rms;
-    } else {
-        smoothed_rms = alpha_release * smoothed_rms + (1 - alpha_release) * current_rms;
-    }
+	calculate_smoothed_rms(smoothed_rms, current_rms, (current_rms > smoothed_rms) ? alpha_attack : alpha_release);
 
-    double desired_gain = Config::AGC::TARGET_RMS / smoothed_rms;
+    float desired_gain = Config::AGC::TARGET_RMS / smoothed_rms;
     current_gain = std::clamp<float>(desired_gain, Config::AGC::MIN_GAIN, Config::AGC::MAX_GAIN);
 	apply_gain_and_clamp(audio_chunk.data(), size, static_cast<float>(current_gain));
 }
@@ -221,14 +221,14 @@ ZCRGateProcessor::ZCRGateProcessor(float threshold, float alpha_fade)
 BandPassFilterProcessor::BandPassFilterProcessor() {
     // Stage 1
     biquads.emplace_back(
-        0.3847785020098294f, 0.7695570040196588f, 0.3847785020098294f,
-        0.4341432681095866f, 0.221423072908745f
+        0.3847785020098294, 0.7695570040196588, 0.3847785020098294,
+        0.4341432681095866, 0.221423072908745
     );
 
     // Stage 2
     biquads.emplace_back(
-        1.0f, -2.0f, 1.0f,
-        -1.861355589430424f, 0.870949868824316f
+        1.0, -2.0, 1.0,
+        -1.861355589430424, 0.870949868824316
     );
 }
 

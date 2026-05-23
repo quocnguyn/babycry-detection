@@ -247,20 +247,21 @@ MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params,
         
         for (size_t bin = 0; bin < num_fft_bins; ++bin) {
             float val = DSPWeights::PRECOMPUTED_MEL_FILTERBANK[mel * num_fft_bins + bin];
-            if (val > 1e-6f) { // Cắt bỏ các bin năng lượng 0
-                if (first_nonzero == -1) first_nonzero = bin;
-                last_nonzero = bin;
-            }
+
+            if (val <= 1e-6f) continue; // Cắt bỏ các bin năng lượng 0
+
+            if (first_nonzero == -1) first_nonzero = bin;
+            last_nonzero = bin;
         }
         
-        if (first_nonzero != -1) {
-            sparse_filterbank[mel].start_bin = first_nonzero;
-            sparse_filterbank[mel].num_bins = last_nonzero - first_nonzero + 1;
-            sparse_filterbank[mel].weights.assign(
-                &DSPWeights::PRECOMPUTED_MEL_FILTERBANK[mel * num_fft_bins + first_nonzero],
-                &DSPWeights::PRECOMPUTED_MEL_FILTERBANK[mel * num_fft_bins + last_nonzero + 1]
-            );
-        }
+        if (first_nonzero == -1) continue;
+
+		sparse_filterbank[mel].start_bin = first_nonzero;
+		sparse_filterbank[mel].num_bins = last_nonzero - first_nonzero + 1;
+		sparse_filterbank[mel].weights.assign(
+			&DSPWeights::PRECOMPUTED_MEL_FILTERBANK[mel * num_fft_bins + first_nonzero],
+			&DSPWeights::PRECOMPUTED_MEL_FILTERBANK[mel * num_fft_bins + last_nonzero + 1]
+		);
     }
     
     // 2. Gán con trỏ DCT thẳng vào mảng tĩnh (Tốn 0 us, không copy)
@@ -330,9 +331,9 @@ void MFCCPreprocessor::compute_log_mel_energies() {
 
     float db_threshold = max_db - 80.0f;
     for (size_t mel = 0; mel < n_mels; ++mel) {
-        if (p_log_mels[mel] < db_threshold) {
-            p_log_mels[mel] = db_threshold;
-        }
+        if (p_log_mels[mel] >= db_threshold) continue;
+
+        p_log_mels[mel] = db_threshold;
     }
 }
 
@@ -375,9 +376,7 @@ const std::vector<float>* MFCCPreprocessor::extract_features(const float* raw_au
 
     // 3. WARM-UP CHECK (No-Padding Logic)
     // Nếu chưa hút đủ n_fft (800 mẫu), hệ thống từ chối tính toán và nhả về nullptr
-    if (samples_ingested < n_fft) {
-        return nullptr; 
-    }
+    if (samples_ingested < n_fft) return nullptr; 
 
     // 4. Chạy luồng DSP
     compute_power_spectrum();

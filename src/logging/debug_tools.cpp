@@ -1,6 +1,7 @@
 #include "logging/debug_tools.hpp"
 #include <iostream>
 #include <chrono>
+#include <optional>
 
 // --- Lấy thời gian ms ---
 static double get_now_ms() {
@@ -11,33 +12,30 @@ static double get_now_ms() {
 AsyncLogger::AsyncLogger() : queue_(500), is_running_(true) {
     worker_ = std::thread(&AsyncLogger::process, this);
 }
-AsyncLogger::~AsyncLogger() {
+AsyncLogger::~AsyncLogger() noexcept {
     is_running_ = false;
     if (worker_.joinable()) worker_.join();
 }
 void AsyncLogger::process() {
     while (is_running_ || queue_.size() > 0) {
         auto msg = queue_.pop(100);
-        if (msg) {
-            // Khai báo mã màu ANSI
-            std::string color_start = "";
-            const std::string color_reset = "\033[0m";
+        if (!msg.has_value()) continue;
+		
+		// Khai báo mã màu ANSI
+		std::string color_start = "";
+		const std::string color_reset = "\033[0m";
 
-            // Chọn màu dựa trên Level
-            if (msg->level == "INFO") {
-                color_start = "\033[1;36m"; // Màu Cyan (Xanh lơ) cho INFO
-            } else if (msg->level == "WARN") {
-                color_start = "\033[1;33m"; // Màu Vàng cho WARN
-            } else if (msg->level == "ERROR") {
-                color_start = "\033[1;31m"; // Màu Đỏ cho ERROR
-            }
+		// Chọn màu dựa trên Level
+		if (msg->level == "INFO") {
+			color_start = "\033[1;36m"; // Màu Cyan (Xanh lơ) cho INFO
+		} else if (msg->level == "WARN") {
+			color_start = "\033[1;33m"; // Màu Vàng cho WARN
+		} else if (msg->level == "ERROR") {
+			color_start = "\033[1;31m"; // Màu Đỏ cho ERROR
+		}
 
-            // In ra Console CÓ MÀU
-            std::cout << color_start << "[" << msg->level << "] " << msg->msg << color_reset << "\n";
-            
-            // Ghi ra file KHÔNG CÓ MÀU (để file log không bị dính ký tự lạ)
-            // if(log_file_.is_open()) log_file_ << "[" << msg->level << "] " << msg->msg << "\n";
-        }
+		// In ra Console CÓ MÀU
+		std::cout << color_start << "[" << msg->level << "] " << msg->msg << color_reset << "\n";
     }
 }
 void AsyncLogger::info(const std::string& msg) { queue_.push({"INFO", msg}); }
@@ -51,21 +49,21 @@ AsyncProfiler::AsyncProfiler(std::shared_ptr<ILogger> logger)
     if (hw_file_.is_open()) hw_file_ << "Time,RAM_MB,Temp_C\n";
     hw_thread_ = std::thread(&AsyncProfiler::hw_loop, this);
 }
-AsyncProfiler::~AsyncProfiler() {
+AsyncProfiler::~AsyncProfiler() noexcept {
     is_running_ = false;
     if (hw_thread_.joinable()) hw_thread_.join();
 }
-double AsyncProfiler::get_temperature() {
+float AsyncProfiler::get_temperature() {
     std::ifstream file("/sys/class/thermal/thermal_zone0/temp");
     int temp = 0;
-    if (file >> temp) return temp / 1000.0;
-    return 0.0;
+    if (file >> temp) return temp / 1000.0f;
+    return 0.0f;
 }
-double AsyncProfiler::get_ram_usage_mb() {
+float AsyncProfiler::get_ram_usage_mb() {
     std::ifstream file("/proc/self/statm");
     long pages = 0;
-    if (file >> pages >> pages) return (pages * 4096.0) / (1024.0 * 1024.0);
-    return 0.0;
+    if (file >> pages >> pages) return (pages * 4096.0f) / (1024.0f * 1024.0f);
+    return 0.0f;
 }
 void AsyncProfiler::hw_loop() {
     while (is_running_) {
@@ -76,16 +74,16 @@ void AsyncProfiler::hw_loop() {
 }
 void AsyncProfiler::start_task(const std::string& task_name) {
     std::lock_guard<std::mutex> lock(mtx_);
-    start_times_[task_name] = get_now_ms();
+    start_times_[task_name] = static_cast<float>(get_now_ms());
 }
-double AsyncProfiler::end_task(const std::string& task_name) {
-    double end_t = get_now_ms();
+float AsyncProfiler::end_task(const std::string& task_name) {
+    float end_t = static_cast<float>(get_now_ms());
     std::lock_guard<std::mutex> lock(mtx_);
     if (start_times_.count(task_name)) {
-        double latency = end_t - start_times_[task_name];
-        logger_->info("[Profile] " + task_name + " took " + std::to_string(latency) + " ms");
-        start_times_.erase(task_name);
-        return latency; // Trả về thời gian đo được
-    }
-    return 0.0;
+		float latency = end_t - start_times_[task_name];
+		logger_->info("[Profile] " + task_name + " took " + std::to_string(latency) + " ms");
+		start_times_.erase(task_name);
+		return latency; // Trả về thời gian đo được
+	}
+	return 0.0f;
 }

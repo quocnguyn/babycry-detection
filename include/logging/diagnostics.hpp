@@ -15,7 +15,7 @@ class IProfiler {
 public:
     virtual ~IProfiler() = default;
     virtual void start_task(const std::string& task_name) = 0;
-    virtual double end_task(const std::string& task_name) = 0;
+    virtual float end_task(const std::string& task_name) = 0;
 };
 
 // --- NULL IMPLEMENTATIONS (PRODUCTION ZERO-OVERHEAD) ---
@@ -30,5 +30,5 @@ public:
 class NullProfiler : public IProfiler {
 public:
     void start_task(const std::string&) override {}
-    double end_task(const std::string&) override { return 0.0; }
+    float end_task(const std::string&) override { return 0.0f; }
 };
