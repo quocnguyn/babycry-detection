@@ -74,13 +74,15 @@ void AsyncProfiler::hw_loop() {
 }
 void AsyncProfiler::start_task(const std::string& task_name) {
     std::lock_guard<std::mutex> lock(mtx_);
-    start_times_[task_name] = static_cast<float>(get_now_ms());
+    start_times_[task_name] = std::chrono::high_resolution_clock::now();
 }
 float AsyncProfiler::end_task(const std::string& task_name) {
-    float end_t = static_cast<float>(get_now_ms());
+    auto end_t = std::chrono::high_resolution_clock::now();
     std::lock_guard<std::mutex> lock(mtx_);
-    if (start_times_.count(task_name)) {
-		float latency = end_t - start_times_[task_name];
+    auto it = start_times_.find(task_name);
+    if (it != start_times_.end()) {
+		std::chrono::duration<double, std::milli> ms_double = end_t - it->second;
+		float latency = static_cast<float>(ms_double.count());
 		logger_->info("[Profile] " + task_name + " took " + std::to_string(latency) + " ms");
 		start_times_.erase(task_name);
 		return latency; // Trả về thời gian đo được

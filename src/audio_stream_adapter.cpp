@@ -44,7 +44,7 @@ void AudioStreamAdapter::process_single_hop(const float* chunk_ptr, const AudioD
     
     float offset_ms = (local_process_idx / static_cast<float>(Config::MFCC::SAMPLE_RATE)) * 1000.0f;
     trace.capture_timestamp_ms = (data.timestamp * 1000.0f) + offset_ms; 
-    trace.dsp_latency_ms = data.audio_time_ms / (data.audio.size() / static_cast<float>(Config::MFCC::TARGET_HOP));
+    trace.dsp_latency_ms = data.audio_time_ms / (data.audio_size / static_cast<float>(Config::MFCC::TARGET_HOP));
     trace.mfcc_latency_ms = current_mfcc_latency;
     
     if (on_trace_ready_) {
@@ -56,8 +56,8 @@ void AudioStreamAdapter::process_single_hop(const float* chunk_ptr, const AudioD
 }
 
 void AudioStreamAdapter::process(const AudioData& data) {
-    if (data.audio.empty()) return;
-    size_t new_data_size = data.audio.size();
+    if (data.audio == nullptr || data.audio_size == 0) return;
+    size_t new_data_size = data.audio_size;
 
     // 1. Quản lý Sliding Buffer
     if (adapter_write_pos_ + new_data_size > sliding_buffer_.size()) {
@@ -73,7 +73,7 @@ void AudioStreamAdapter::process(const AudioData& data) {
         }
     }
 
-    std::memcpy(sliding_buffer_.data() + adapter_write_pos_, data.audio.data(), new_data_size * sizeof(float));
+    std::memcpy(sliding_buffer_.data() + adapter_write_pos_, data.audio, new_data_size * sizeof(float));
     adapter_write_pos_ += new_data_size;
     
     size_t local_process_idx = 0; 

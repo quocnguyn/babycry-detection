@@ -26,6 +26,16 @@ public:
         return true;
     }
 
+	bool push(T&& item) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (queue_.size() >= max_size_) {
+            queue_.pop(); // Non-blocking full check
+        }
+        queue_.push(std::move(item));
+        cond_.notify_one();
+        return true;
+    }
+
     std::optional<T> pop(int timeout_ms = 100) {
         std::unique_lock<std::mutex> lock(mutex_);
         if (cond_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [this]() { return !queue_.empty(); })) {

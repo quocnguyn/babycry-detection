@@ -6,7 +6,7 @@ sudo chown $USER:$USER perf.data
 perf script -i perf.data > perf.unfolded
 
 # B2: Gom nhóm các call stack giống nhau
-./FlameGraph/stackcollapse-perf.pl perf.unfolded > perf.folded
+../FlameGraph/stackcollapse-perf.pl perf.unfolded > perf.folded
 
 # B3: Vẽ biểu đồ SVG
-./FlameGraph/flamegraph.pl perf.folded > cpu_profile.svg
+../FlameGraph/flamegraph.pl perf.folded > cpu_profile.svg

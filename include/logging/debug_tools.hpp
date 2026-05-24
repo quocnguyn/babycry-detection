@@ -33,7 +33,7 @@ private:
     std::atomic<bool> is_running_;
     std::thread hw_thread_;
     std::ofstream hw_file_;
-    std::map<std::string, float> start_times_;
+    std::map<std::string, std::chrono::high_resolution_clock::time_point> start_times_;
     std::mutex mtx_;
     std::shared_ptr<ILogger> logger_; // Gắn logger để in latency
     void hw_loop();

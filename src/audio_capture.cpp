@@ -189,7 +189,8 @@ void AudioCaptureThread::run() {
             
         // Đóng gói và Gửi đi
         AudioData data;
-        data.audio = local_chunk;
+        data.audio = local_chunk.data();
+		data.audio_size = local_chunk.size();
         data.timestamp = capture_time;
         data.audio_time_ms = audio_time_ms;
 
@@ -203,10 +204,12 @@ void AudioCaptureThread::run() {
 
     int heartbeat = 0;
     while (!stop_event_.load(std::memory_order_relaxed)) {
-        if (!fetch_audio_chunk()) break; 
+		if (!fetch_audio_chunk()) break; 
+
+        process_and_dispatch();
+
         if (++heartbeat % Config::System::LOG_HEARTBEAT_INTERVAL != 0) continue;
 		logger_->info("DSP Thread van dang hut du lieu tu Mic...");
-        process_and_dispatch();
     }
     if (stream_) Pa_AbortStream(stream_);
 }

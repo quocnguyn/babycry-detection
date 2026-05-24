@@ -9,7 +9,8 @@
 #include <portaudio.h>
 
 struct AudioData {
-    std::vector<float> audio;
+    const float* audio;
+	size_t audio_size;
     float timestamp;
     float audio_time_ms;
 };
