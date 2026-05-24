@@ -194,15 +194,17 @@ bool FeatureWindow::is_ready() const {
 const float* FeatureWindow::get_normalized_tensor() {
     if (!is_ready()) return nullptr;
 
+	float cached_inv_target_width = 1.0f / static_cast<float>(target_width);
+
 	#if defined(__clang__)
         #pragma unroll 4
 	#elif defined(__GNUC__)
 		#pragma GCC unroll 4
 	#endif
     for (int k = 0; k < n_mfcc; ++k) {
-        double mean = sum_coeffs[k] / target_width;
+        double mean = sum_coeffs[k] * cached_inv_target_width;
         float f_variance = static_cast<float>(
-            std::max((sum_sq_coeffs[k] / target_width) - (mean * mean), 1e-8)
+            std::max((sum_sq_coeffs[k] * cached_inv_target_width) - (mean * mean), 1e-8)
         );
         cached_means[k] = static_cast<float>(mean);
         cached_inv_stds[k] = 1.0f / std::sqrt(f_variance);
@@ -343,7 +345,6 @@ void MFCCPreprocessor::compute_dct() {
     const float* RESTRICT p_dct = dct_matrix; // Lấy từ mảng tĩnh
 
 	for (size_t k = 0; k < n_mfcc; ++k) {
-        float sum = 0.0f;
         const float* RESTRICT current_dct_row = p_dct + (k * n_mels);
         
 		// Tính tích vô hướng giữa mảng Mel và hàng DCT

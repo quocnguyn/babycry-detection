@@ -6,6 +6,7 @@
 #include <chrono>
 #include <deque>
 #include <cstring>
+#include <cstdio>
 
 float getCurrentTimeSec() {
     auto now = std::chrono::high_resolution_clock::now();
@@ -24,7 +25,9 @@ AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device
 {
     PaError err = Pa_Initialize();
     if (err != paNoError && logger_) {
-        logger_->error("PortAudio error: " + std::string(Pa_GetErrorText(err)));
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "PortAudio error: %s", Pa_GetErrorText(err));
+        logger_->error(errbuf);
     }
 }
 
@@ -108,17 +111,22 @@ void AudioCaptureThread::run() {
     // 2. Kiểm tra ID có hợp lệ không
     const PaDeviceInfo* deviceInfo = Pa_GetDeviceInfo(inputParameters.device);
     if (!deviceInfo) {
-        logger_->error("Device ID [" + std::to_string(inputParameters.device) + "] khong ton tai!");
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "Device ID [%d] khong ton tai!", inputParameters.device);
+        logger_->error(errbuf);
         return;
     }
 
     // 3. Kiểm tra xem thiết bị này có phải Microphone không
     if (deviceInfo->maxInputChannels == 0) {
-        logger_->error("Thiet bi [" + std::string(deviceInfo->name) + "] KHONG PHAI LA MICROPHONE (0 Input Channels)!");
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "Thiet bi [%s] KHONG PHAI LA MICROPHONE (0 Input Channels)!",
+                 deviceInfo->name);
+        logger_->error(errbuf);
         return;
     }
 
-    logger_->info("Ket noi vao Mic: " + std::string(deviceInfo->name));
+    logger_->info(std::string("Ket noi vao Mic: ") + deviceInfo->name);
 
     inputParameters.channelCount = 1; // Rất nhiều Mic chỉ hỗ trợ 1 kênh (Mono)
     inputParameters.sampleFormat = paFloat32;
@@ -133,7 +141,9 @@ void AudioCaptureThread::run() {
                                 paClipOff, paCallback, this);
     
     if (err != paNoError) {
-        logger_->error("Pa_OpenStream THAT BAI: " + std::string(Pa_GetErrorText(err)));
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "Pa_OpenStream THAT BAI: %s", Pa_GetErrorText(err));
+        logger_->error(errbuf);
         return; 
     }
     
@@ -210,8 +220,8 @@ void AudioCaptureThread::run() {
     // ==================================================================
 
     int heartbeat = 0;
-    while (!stop_event_.load(std::memory_order_relaxed)) {
-		if (!fetch_audio_chunk()) break; 
+    while (not stop_event_.load(std::memory_order_relaxed)) {
+		if (not fetch_audio_chunk()) break; 
 
         process_and_dispatch();
 

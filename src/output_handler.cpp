@@ -4,8 +4,11 @@
 #include <fstream>
 #include <iomanip>
 #include <chrono>
+#include <cstdio>
 
-std::string getFormattedTimestamp() {
+// --- HELPER FUNCTIONS ---
+
+inline static std::string getFormattedTimestamp() {
     auto now = std::chrono::system_clock::now();
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
     auto timer = std::chrono::system_clock::to_time_t(now);
@@ -16,11 +19,21 @@ std::string getFormattedTimestamp() {
     return oss.str();
 }
 
-float getPerfCounterSec() {
+inline static float getPerfCounterSec() {
     auto now = std::chrono::high_resolution_clock::now();
     auto duration = now.time_since_epoch();
     return std::chrono::duration<float>(duration).count();
 }
+
+inline static void write_to_file(std::ofstream& file, const char message[256], int& write_count, int flush_interval) {
+	if (not file.is_open()) return;
+	file << message;
+	if (++write_count < flush_interval) return;
+	file.flush();
+	write_count = 0;
+}
+
+// ------------------------
 
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
 OutputThread::OutputThread(
@@ -34,24 +47,33 @@ OutputThread::OutputThread(
     std::ofstream file(log_file_, std::ios::out);
     if (file.is_open()) {
         // Thêm cột Smoothed_Prob để dễ debug trong file CSV
-        file << "Timestamp,Status,Raw_Prob,Smoothed_Prob,Diagnosis,Audio_ms,MFCC_ms,Infer_ms,End2End_ms\n";
+        file << "Timestamp,Status,Raw_Prob,Smoothed_Prob\n";
         file.close();
     } else {
-        logger_->error("Could not create log file: " + log_file_);
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "Could not create log file: %s", log_file_.c_str());
+        logger_->error(errbuf);
     }
 }
 
 void OutputThread::run() {
     logger_->info("Starting output module...");
 
-    logger_->info("         - Sliding Window Logic (" + std::to_string(Config::Output::MIN_FRAMES_ALERT) + " frames / " + std::to_string(Config::Output::TIME_WINDOW_SEC) + "s): " + std::string(enable_sliding_window_ ? "ON" : "OFF") + "\n");
-    logger_->info("         - Advanced Filtering (EMA+Hysteresis): " + std::string(enable_filtering_ ? "ON" : "OFF") + "\n");
+    char infobuf[512];
+    snprintf(infobuf, sizeof(infobuf), "         - Sliding Window Logic (%u frames / %u s): %s",
+             Config::Output::MIN_FRAMES_ALERT, Config::Output::TIME_WINDOW_SEC,
+             enable_sliding_window_ ? "ON" : "OFF");
+    logger_->info(infobuf);
+    
+    snprintf(infobuf, sizeof(infobuf), "         - Advanced Filtering (EMA+Hysteresis): %s",
+             enable_filtering_ ? "ON" : "OFF");
+    logger_->info(infobuf);
 
     std::ofstream file(log_file_, std::ios::app);
 
-    while (!stop_event_.load()) {
+    while (not stop_event_.load()) {
         auto opt_res = output_queue_.pop(1000); 
-        if (!opt_res) continue;
+        if (not opt_res.has_value()) continue;
 
         OutputData res = opt_res.value();
         float current_time = getPerfCounterSec();
@@ -59,23 +81,15 @@ void OutputThread::run() {
         // =================================================================
         // LOGIC QUYẾT ĐỊNH TRẠNG THÁI KHÓC/NÍN (DECOUPLED)
         // =================================================================
-        if (enable_filtering_) {
-            // 1. Chạy qua bộ lọc nếu được kích hoạt
-            smoothed_prob = Config::Output::ALPHA_SMOOTH * (res.prob - smoothed_prob) + smoothed_prob;
 
-            if (!is_crying_state && smoothed_prob >= Config::Output::THRESHOLD_TRIGGER) {
-                is_crying_state = true;  
-            } 
-            else if (is_crying_state && smoothed_prob <= Config::Output::THRESHOLD_RELEASE) {
-                is_crying_state = false; 
-            }
-            res.status = is_crying_state ? "Crying" : "Normal";
-        } 
-        else {
-            // 2. Chạy thô (Raw Mode) - Quyết định ngay bằng ngưỡng 0.5 cơ bản
-            smoothed_prob = res.prob; // Ghi log bằng raw prob luôn
-            res.status = (res.prob >= Config::Output::THRESHOLD_TRIGGER) ? "Crying" : "Normal";
-        }
+		smoothed_prob = enable_filtering_
+						? (Config::Output::ALPHA_SMOOTH * (res.prob - smoothed_prob) + smoothed_prob)
+						: res.prob;
+
+		is_crying_state = (smoothed_prob >= Config::Output::THRESHOLD_TRIGGER) || 
+                  (enable_filtering_ && is_crying_state && smoothed_prob > Config::Output::THRESHOLD_RELEASE);
+
+		res.status = is_crying_state ? "Crying" : "Normal";
         
         // =================================================================
 
@@ -84,27 +98,14 @@ void OutputThread::run() {
         auto now = std::chrono::steady_clock::now();
         float e2e_latency = std::chrono::duration<float, std::milli>(now - res.capture_timestamp).count();
 
-        if (file.is_open()) {
-            file << std::fixed << std::setprecision(4)
-                 << getFormattedTimestamp() << ","
-                 << res.status << ","
-                 << res.prob << ","           // Xác suất thô từ mô hình AI
-                 << smoothed_prob << ","      // Xác suất sau khi đi qua EMA
-                 << res.diagnosis << ","
-                 << std::setprecision(2)
-                 << res.dsp_latency_ms << ","
-                 << res.mfcc_latency_ms << ","
-                 << res.infer_time_ms << ","
-                 << e2e_latency << "\n";
-            
-            // Smart I/O buffering: flush only every FLUSH_INTERVAL writes
-            // This reduces SD card wear and improves performance on edge devices
-            write_count_++;
-            if (write_count_ >= FLUSH_INTERVAL) {
-                file.flush();
-                write_count_ = 0;
-            }
-        }
+		char logbuf[256];
+		snprintf(logbuf, sizeof(logbuf), "%s,%s,%.6f,%.6f\n",
+		         getFormattedTimestamp().c_str(),
+				 res.status.c_str(),
+				 res.prob,
+				 smoothed_prob);
+		
+		write_to_file(file, logbuf, write_count_, FLUSH_INTERVAL);
 
         // Log profiler data to profiler.csv with all latencies
         if (profiler_) {
@@ -127,7 +128,7 @@ void OutputThread::run() {
 			cry_timestamps.push_back(current_time);
 		}
 
-		while (!cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
+		while (not cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
 			cry_timestamps.pop_front();
 		}
 

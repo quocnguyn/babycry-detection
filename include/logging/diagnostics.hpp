@@ -53,5 +53,5 @@ public:
     
     // Optional: Log complete profiler data (latencies + hardware metrics)
     virtual void log_profiler_data(float audio_latency_ms, float dsp_latency_ms, float mfcc_latency_ms,
-                                   float ai_latency_ms, float e2e_latency_ms) {}
+                                   float ai_latency_ms, float e2e_latency_ms) = 0;
 };

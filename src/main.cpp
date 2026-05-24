@@ -27,6 +27,7 @@
 #include "logging/diagnostics.hpp"
 #include "logging/async_logger.hpp"
 #include "logging/async_profiler.hpp"
+#include <cstdio>
 
 // --- GLOBALS & QUEUES ---
 std::atomic<bool> g_stop_event{false};
@@ -96,16 +97,17 @@ void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> l
 		out_data.capture_timestamp = trace.capture_timestamp;  // Use steady_clock timestamp
 		out_data.status = "Raw"; 
 		out_data.prob = cry_probability;
-		out_data.diagnosis = "BabyCry";
-		out_data.diag_prob = cry_probability; 
 
 		g_output_queue.push(std::move(out_data));
 		
 		// --- WARM-UP LOGGING: Chỉ log 5 lần đầu để tránh spam ---
 		if (inference_count > WARMUP_RUNS) continue;
 
-		logger->info("\033[1;33m[WARM-UP]\033[0m Frame #" + std::to_string(inference_count) + 
-						" | Prob: " + std::to_string(cry_probability));
+		char warmupbuf[256];
+		snprintf(warmupbuf, sizeof(warmupbuf), 
+		         "\033[1;33m[WARM-UP]\033[0m Frame #%u | Prob: %.6f",
+		         inference_count, cry_probability);
+		logger->info(warmupbuf);
     }
 }
 
@@ -208,8 +210,12 @@ int main(int argc, char** argv) {
         uint64_t max_hw_latency = audio_hw.get_and_reset_max_cb_latency();
         system_logger->info("\033[1;32m[WATCHDOG] Max HW Latency: " + std::to_string(max_hw_latency) + " ns\033[0m");
 
-        system_logger->info("[WATCHDOG] System OK | AI Q: " + std::to_string(g_ai_inference_queue.size()) + "/" + std::to_string(Config::AI::INFERENCE_QUEUE_SIZE) + 
-                            " | Out Q: " + std::to_string(g_output_queue.size()) + "/" + std::to_string(Config::System::OUTPUT_QUEUE_SIZE));
+        char queuebuf[512];
+        snprintf(queuebuf, sizeof(queuebuf),
+                 "[WATCHDOG] System OK | AI Q: %u/%u | Out Q: %u/%u",
+                 g_ai_inference_queue.size(), Config::AI::INFERENCE_QUEUE_SIZE,
+                 g_output_queue.size(), Config::System::OUTPUT_QUEUE_SIZE);
+        system_logger->info(queuebuf);
     }
 
     // 6. CLEANUP & SHUTDOWN

@@ -44,7 +44,9 @@ InferenceEngine::InferenceEngine(const std::string& model_path,
 
     model = tflite::FlatBufferModel::BuildFromFile(model_path.c_str());
     if (!model) {
-        logger_->error("[InferenceEngine] Failed to load model from " + model_path);
+        char errbuf[256];
+        snprintf(errbuf, sizeof(errbuf), "[InferenceEngine] Failed to load model from %s", model_path.c_str());
+        logger_->error(errbuf);
         return;
     }
 
@@ -92,7 +94,9 @@ InferenceEngine::InferenceEngine(const std::string& model_path,
         TfLiteTensor* output_tensor = interpreter->tensor(interpreter->outputs()[i]);
         
         if (output_tensor->type != kTfLiteInt8) {
-            logger_->error("[InferenceEngine] Unsupported output type at task " + std::to_string(i));
+            char errbuf[256];
+            snprintf(errbuf, sizeof(errbuf), "[InferenceEngine] Unsupported output type at task %u", i);
+            logger_->error(errbuf);
             return;
         }
 
@@ -109,7 +113,11 @@ InferenceEngine::InferenceEngine(const std::string& model_path,
     }
 
     ready = true;
-    logger_->info("[InferenceEngine] Ready: " + model_path + " | Threads: " + std::to_string(config.num_threads) + " | Input Size: " + std::to_string(cached_input_elements));
+    char infobuf[512];
+    snprintf(infobuf, sizeof(infobuf),
+             "[InferenceEngine] Ready: %s | Threads: %u | Input Size: %zu",
+             model_path.c_str(), config.num_threads, cached_input_elements);
+    logger_->info(infobuf);
 }
 
 InferenceEngine::~InferenceEngine() {
@@ -129,8 +137,8 @@ InferenceEngine::InferenceEngine(InferenceEngine&& other) noexcept
       cached_input_inv_scale(other.cached_input_inv_scale),
       cached_input_zero_point(other.cached_input_zero_point),
       cached_output_configs(std::move(other.cached_output_configs)),
-      cached_results(std::move(other.cached_results)),
-      logger_(std::move(other.logger_)) {
+      logger_(std::move(other.logger_)),
+	  cached_results(std::move(other.cached_results)) {
     // Ngắt kết nối delegate ở object cũ để tránh double-free
     other.xnnpack_delegate = nullptr;
     other.ready = false;

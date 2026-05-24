@@ -73,7 +73,7 @@ namespace Config {
     struct AI {
 		static constexpr uint8_t INFERENCE_HOP_FRAMES = 20;
         static constexpr uint8_t WARMUP_RUNS = 5;
-        static constexpr uint8_t INFERENCE_QUEUE_SIZE = 50;  // Increased from 10 for I/O buffering spikes
+        static constexpr uint8_t INFERENCE_QUEUE_SIZE = 10;  // Increased from 10 for I/O buffering spikes
 		static constexpr uint32_t TENSOR_SIZE = MFCC::N_MFCC * MFCC::TARGET_WIDTH;
     };
 
@@ -108,7 +108,7 @@ namespace Config {
         static constexpr const char* INFERENCE_LOG_PATH = "inference_logs";
         static constexpr const char* SYSTEM_LOG_PATH = "system_logs";
         
-        static constexpr uint8_t OUTPUT_QUEUE_SIZE = 100;  // Increased from 20 for I/O buffering spikes
+        static constexpr uint8_t OUTPUT_QUEUE_SIZE = 20;  // Increased from 20 for I/O buffering spikes
         static constexpr uint8_t WATCHDOG_SLEEP_SEC = 2;
         static constexpr uint16_t QUEUE_POP_TIMEOUT_MS = 100;
         static constexpr uint8_t LOG_HEARTBEAT_INTERVAL = 15;

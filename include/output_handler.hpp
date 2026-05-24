@@ -16,8 +16,6 @@ struct OutputData {
     std::chrono::time_point<std::chrono::steady_clock> capture_timestamp;  // Steady clock timestamp when audio frame captured
     std::string status;
     float prob;
-    std::string diagnosis;
-    float diag_prob;
 };
 
 struct OutputConfig {
@@ -34,7 +32,6 @@ private:
     std::thread thread_;
     
     std::vector<float> audio_latencies, mfcc_latencies, infer_latencies, e2e_latencies;
-    int sample_count = 0;
     std::deque<float> cry_timestamps;
     std::shared_ptr<ILogger> logger_;
     std::shared_ptr<IProfiler> profiler_;

@@ -4,7 +4,7 @@ set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
 set(CMAKE_CXX_STANDARD 17)
 
-project(Mock_Inference_Test LANGUAGES CXX)
+project(Cry_Detection_System LANGUAGES CXX)
 
 set(LITERT_SOURCE_DIR "/home/admin/LiteRT-2.1.3")
 set(LITERT_BUILD_DIR "/home/admin/tflite_build")
@@ -14,10 +14,9 @@ set(FLATBUFFERS_INTERNAL_LIB "${LITERT_BUILD_DIR}/_deps/flatbuffers-build/libfla
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -Wall -Wextra -ffast-math -mcpu=cortex-a76")
 
 # =========================================================
-# LOGGING AND PROFILER: Always enabled (Header-only implementations)
+# LOGGING AND PROFILER: Always enabled with separate implementations
 # =========================================================
 message(STATUS "Build Mode: PRODUCTION with Always-On Logging")
-set(DEBUG_SOURCES "")  # Header-only, no source files needed
 # =========================================================
 
 file(GLOB_RECURSE TFLITE_DEP_LIBS "${LITERT_BUILD_DIR}/_deps/*.a")
@@ -54,6 +53,8 @@ add_executable(main_app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/output_handler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inference_engine.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/audio_stream_adapter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/logging/async_logger.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/logging/async_profiler.cpp
     ${DEBUG_SOURCES} # <-- Chèn các file debug vào đây nếu được bật
 )
 
