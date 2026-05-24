@@ -2,6 +2,7 @@
 #include <vector>
 #include <memory>
 #include <functional>
+#include <chrono>
 #include "audio_capture.hpp"
 #include "preprocessing/mfcc.hpp"
 #include "logging/diagnostics.hpp"
@@ -10,7 +11,7 @@
 // Chuyển struct này từ main.cpp sang đây
 struct PipelineTrace {
     std::vector<float> features;        
-    float capture_timestamp_ms;        
+    std::chrono::time_point<std::chrono::steady_clock> capture_timestamp;  // Steady clock timestamp
     float dsp_latency_ms;              
     float mfcc_latency_ms;             
 };

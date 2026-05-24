@@ -79,14 +79,10 @@ void OutputThread::run() {
         
         // =================================================================
 
-        // Calculate E2E latency in milliseconds
-        // Use current time in milliseconds for precision (avoid float precision loss with epoch seconds)
-        auto now = std::chrono::system_clock::now();
-        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-        float e2e_latency = 0.0f;
-        if (res.capture_time_ms > 0) {
-            e2e_latency = static_cast<float>(now_ms - static_cast<long long>(res.capture_time_ms));
-        }
+        // Calculate E2E latency using steady_clock for precision
+        // This avoids the clock source mismatch (system_clock epoch) and precision loss (float)
+        auto now = std::chrono::steady_clock::now();
+        float e2e_latency = std::chrono::duration<float, std::milli>(now - res.capture_timestamp).count();
 
         if (file.is_open()) {
             file << std::fixed << std::setprecision(4)
@@ -100,7 +96,14 @@ void OutputThread::run() {
                  << res.mfcc_latency_ms << ","
                  << res.infer_time_ms << ","
                  << e2e_latency << "\n";
-            file.flush();
+            
+            // Smart I/O buffering: flush only every FLUSH_INTERVAL writes
+            // This reduces SD card wear and improves performance on edge devices
+            write_count_++;
+            if (write_count_ >= FLUSH_INTERVAL) {
+                file.flush();
+                write_count_ = 0;
+            }
         }
 
         // Log profiler data to profiler.csv with all latencies

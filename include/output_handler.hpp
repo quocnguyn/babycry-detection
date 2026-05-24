@@ -6,13 +6,14 @@
 #include <string>
 #include <vector>
 #include <deque>
+#include <chrono>
 
 struct OutputData {
-    float audio_capture_time_ms;  // Time to capture audio from microphone
+    float audio_capture_time_ms;  // Actual audio capture latency (measured in real-time)
     float dsp_latency_ms;         // DSP processing latency
     float mfcc_latency_ms;        // MFCC extraction latency
     float infer_time_ms;          // AI Inference latency
-    double capture_time_ms;       // Capture timestamp in milliseconds (high precision)
+    std::chrono::time_point<std::chrono::steady_clock> capture_timestamp;  // Steady clock timestamp when audio frame captured
     std::string status;
     float prob;
     std::string diagnosis;
@@ -43,6 +44,10 @@ private:
     bool enable_sliding_window_ = true; // Cờ bật/tắt cửa sổ trượt (dựa trên số lượng khung khóc trong cửa sổ thời gian)
     float smoothed_prob = 0.0f;
     bool is_crying_state = false;
+    
+    // Smart I/O buffering: flush only every N writes to protect SD card
+    static constexpr int FLUSH_INTERVAL = 10;  // Flush every 10 writes
+    int write_count_ = 0;  // Counter for buffered writes
 
     void run();
 

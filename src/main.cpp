@@ -32,6 +32,7 @@
 std::atomic<bool> g_stop_event{false};
 ThreadSafeQueue<PipelineTrace> g_ai_inference_queue(Config::AI::INFERENCE_QUEUE_SIZE);
 ThreadSafeQueue<OutputData> g_output_queue(Config::System::OUTPUT_QUEUE_SIZE);
+AudioCaptureThread* g_audio_capture_thread = nullptr;  // Global pointer to audio capture thread
 
 inline double get_now_ms() {
     auto now = std::chrono::high_resolution_clock::now();
@@ -83,14 +84,16 @@ void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> l
 		float cry_probability = (*results)[0][0];
 		OutputData out_data;
 
-		// Audio capture latency = frame duration in milliseconds
-		// frame_duration = (HW_PROCESS_CHUNK / HW_SAMPLE_RATE) * 1000
-		const float audio_capture_time = (Config::Audio::HW_PROCESS_CHUNK / static_cast<float>(Config::Audio::HW_SAMPLE_RATE)) * 1000.0f;
-		out_data.audio_capture_time_ms = audio_capture_time;
+		// Get actual measured audio capture latency from the audio capture thread
+		if (g_audio_capture_thread) {
+			out_data.audio_capture_time_ms = g_audio_capture_thread->get_last_audio_capture_latency();
+		} else {
+			out_data.audio_capture_time_ms = 0.0f;  // Fallback if thread not initialized
+		}
 		out_data.dsp_latency_ms = trace.dsp_latency_ms;
 		out_data.mfcc_latency_ms = trace.mfcc_latency_ms;
 		out_data.infer_time_ms = ai_latency_ms;
-		out_data.capture_time_ms = trace.capture_timestamp_ms;  // Keep in ms with double precision
+		out_data.capture_timestamp = trace.capture_timestamp;  // Use steady_clock timestamp
 		out_data.status = "Raw"; 
 		out_data.prob = cry_probability;
 		out_data.diagnosis = "BabyCry";
@@ -150,6 +153,7 @@ int main(int argc, char** argv) {
 
     int ai_device_id = get_ai_mic_id(system_logger);
     AudioCaptureThread audio_hw(g_stop_event, ai_device_id, system_logger, system_profiler); 
+    g_audio_capture_thread = &audio_hw;  // Set global pointer to audio capture thread 
 
     std::string tflite_model = "/home/admin/Documents/cry-project/test_tflite/data/models/multitask_resnet_babycry_int8.tflite";
     if (argc > 1) {

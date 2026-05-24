@@ -60,8 +60,13 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
 
     const float* in = static_cast<const float*>(inputBuffer);
     if (in != nullptr) {
+        // Capture timestamp at the exact moment audio is received
+        auto capture_time = std::chrono::steady_clock::now();
+        
 		AudioChunk chunk;
         chunk.size = framesPerBuffer;
+        chunk.capture_time = capture_time;  // Store steady_clock timestamp
+        
         // 1. Bắt đầu đo giờ
         auto start_cb = std::chrono::high_resolution_clock::now();
 		// Copy toàn bộ dữ liệu từ Mic vào struct bằng lệnh cấp thấp
@@ -160,6 +165,12 @@ void AudioCaptureThread::run() {
 			
 			// Bơm dữ liệu từ struct vào mảng xử lý cục bộ
 			std::memcpy(local_chunk.data(), chunk.data, chunk.size * sizeof(float));
+			
+			// Measure actual audio capture latency (from callback to dequeue)
+			auto current_time = std::chrono::steady_clock::now();
+			float audio_capture_latency_ms = std::chrono::duration<float, std::milli>(current_time - chunk.capture_time).count();
+			last_audio_capture_latency_ = audio_capture_latency_ms;
+			
 			return true; 
 		}
 		return false; // Timeout hoặc kết thúc luồng

@@ -28,6 +28,10 @@ private:
     std::shared_ptr<ILogOutput> alert_output_;
     std::shared_ptr<ILogOutput> error_output_;
     std::mutex output_mutex_;
+    
+    // Smart I/O buffering: flush only every N writes to protect SD card
+    static constexpr int LOG_FLUSH_INTERVAL = 10;  // Flush every 10 log messages
+    int log_write_count_ = 0;  // Counter for buffered writes
 
     void process_logs() {
         while (is_running_.load(std::memory_order_relaxed) || log_queue_.size() > 0) {
@@ -37,10 +41,17 @@ private:
                 
                 std::string formatted = std::string("[") + msg_opt->level + "] " + msg_opt->message + "\n";
                 
-                // Write to file always
+                // Write to file with smart buffering
                 if (log_file_.is_open()) {
                     log_file_ << formatted;
-                    log_file_.flush();
+                    
+                    // Smart I/O buffering: flush only every LOG_FLUSH_INTERVAL writes
+                    // This reduces SD card wear and improves performance on edge devices
+                    log_write_count_++;
+                    if (log_write_count_ >= LOG_FLUSH_INTERVAL) {
+                        log_file_.flush();
+                        log_write_count_ = 0;
+                    }
                 }
                 
                 // Route to appropriate output stream based on level
@@ -60,7 +71,7 @@ private:
 
 public:
     AsyncLogger(const std::string& filepath = "debug.log") 
-        : log_queue_(1000), is_running_(true) {
+        : log_queue_(2000), is_running_(true) {  // Increased from 1000 for buffering spikes
         log_file_.open(filepath, std::ios::app);
         
         // Default outputs: console for INFO/WARN, stderr for ALERT/ERROR

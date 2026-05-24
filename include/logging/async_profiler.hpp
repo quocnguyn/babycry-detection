@@ -21,6 +21,10 @@ private:
     std::map<std::string, double> task_start_times_;
     std::mutex task_mutex_;
     std::shared_ptr<ILogger> logger_;
+    
+    // Smart I/O buffering: flush only every N writes to protect SD card
+    static constexpr int PROFILER_FLUSH_INTERVAL = 10;  // Flush every 10 profiler writes
+    int profiler_write_count_ = 0;  // Counter for buffered writes
 
     double get_temperature() {
         std::ifstream file("/sys/class/thermal/thermal_zone0/temp");
@@ -95,7 +99,7 @@ public:
 
     // Log complete profiler data (all latencies + hardware metrics)
     void log_profiler_data(float audio_latency_ms, float dsp_latency_ms, float mfcc_latency_ms,
-                          float ai_latency_ms, float e2e_latency_ms) {
+                          float ai_latency_ms, float e2e_latency_ms) override {
         std::lock_guard<std::mutex> lock(task_mutex_);
         if (hw_log_file_.is_open()) {
             hw_log_file_ << std::fixed << std::setprecision(4)
@@ -109,7 +113,14 @@ public:
                         << get_ram_usage_mb() << ","
                         << std::setprecision(1)
                         << get_temperature() << "\n";
-            hw_log_file_.flush();
+            
+            // Smart I/O buffering: flush only every PROFILER_FLUSH_INTERVAL writes
+            // This reduces SD card wear and improves performance on edge devices
+            profiler_write_count_++;
+            if (profiler_write_count_ >= PROFILER_FLUSH_INTERVAL) {
+                hw_log_file_.flush();
+                profiler_write_count_ = 0;
+            }
         }
     }
 };
