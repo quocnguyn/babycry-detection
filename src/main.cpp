@@ -25,9 +25,8 @@
 #include "output_handler.hpp"
 
 #include "logging/diagnostics.hpp"
-#ifdef ENABLE_DEBUG_TOOLS
-    #include "logging/debug_tools.hpp"
-#endif
+#include "logging/async_logger.hpp"
+#include "logging/async_profiler.hpp"
 
 // --- GLOBALS & QUEUES ---
 std::atomic<bool> g_stop_event{false};
@@ -84,10 +83,14 @@ void ai_inference_task(const std::string& model_path, std::shared_ptr<ILogger> l
 		float cry_probability = (*results)[0][0];
 		OutputData out_data;
 
-		out_data.audio_time_ms = trace.dsp_latency_ms;
-		out_data.mfcc_time_ms  = trace.mfcc_latency_ms;
+		// Audio capture latency = frame duration in milliseconds
+		// frame_duration = (HW_PROCESS_CHUNK / HW_SAMPLE_RATE) * 1000
+		const float audio_capture_time = (Config::Audio::HW_PROCESS_CHUNK / static_cast<float>(Config::Audio::HW_SAMPLE_RATE)) * 1000.0f;
+		out_data.audio_capture_time_ms = audio_capture_time;
+		out_data.dsp_latency_ms = trace.dsp_latency_ms;
+		out_data.mfcc_latency_ms = trace.mfcc_latency_ms;
 		out_data.infer_time_ms = ai_latency_ms;
-		out_data.capture_time  = trace.capture_timestamp_ms / 1000.0; 
+		out_data.capture_time_ms = trace.capture_timestamp_ms;  // Keep in ms with double precision
 		out_data.status = "Raw"; 
 		out_data.prob = cry_probability;
 		out_data.diagnosis = "BabyCry";
@@ -123,19 +126,13 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
-    std::shared_ptr<ILogger> system_logger;
-    std::shared_ptr<IProfiler> system_profiler;
-
-#ifdef ENABLE_DEBUG_TOOLS
-    system_logger = std::make_shared<AsyncLogger>();
-    system_profiler = std::make_shared<AsyncProfiler>(system_logger);
+    // Initialize logger and profiler (always enabled)
+    std::shared_ptr<ILogger> system_logger = std::make_shared<AsyncLogger>("debug.log");
+    std::shared_ptr<IProfiler> system_profiler = std::make_shared<AsyncProfiler>("profiler.csv");
+    
     system_logger->info("\033[1;36m=================================================\033[0m");
-    system_logger->info("\033[1;36m  RPI 5 EMBEDDED AI AUDIO PIPELINE (DEBUG MODE)  \033[0m");
+    system_logger->info("\033[1;36m  RPI 5 EMBEDDED AI AUDIO PIPELINE (PRODUCTION) \033[0m");
     system_logger->info("\033[1;36m=================================================\033[0m");
-#else
-    system_logger = std::make_shared<NullLogger>();
-    system_profiler = std::make_shared<NullProfiler>();
-#endif
 
     // 2. KHỞI TẠO LUỒNG THU ÂM
     Pa_Initialize();
@@ -164,7 +161,7 @@ int main(int argc, char** argv) {
 	out_cfg.enable_filtering = true;
 	out_cfg.enable_sliding_window = false;
     // 3. KHỞI TẠO OUTPUT & AI
-    OutputThread output_module(g_output_queue, g_stop_event, out_cfg, system_logger);
+    OutputThread output_module(g_output_queue, g_stop_event, out_cfg, system_logger, system_profiler);
     output_module.start();
 
     std::thread ai_thread(ai_inference_task, tflite_model, system_logger, system_profiler);
@@ -182,15 +179,8 @@ int main(int argc, char** argv) {
     
     MFCCPreprocessor mfcc_extractor(mfcc_params, system_logger);
     FeatureWindow feature_window(mfcc_params.mfcc, mfcc_params.target_width);
-    
-    const size_t HOP_SIZE = Config::MFCC::TARGET_HOP; 
-    int frames_since_last_inference = 0; 
-    bool is_first_inference = true;
 
     std::vector<float> sliding_buffer(Config::Audio::SLIDING_BUFFER_CAPACITY, 0.0f);
-    size_t adapter_read_pos = 0;
-    size_t adapter_write_pos = 0;
-
 	AudioStreamAdapter stream_adapter(system_logger, system_profiler);
     // 4. CHUẨN BỊ CALLBACK TẠI VÒNG NGOÀI
     audio_hw.setAudioReadyCallback([&](const AudioData& data) {
@@ -211,10 +201,8 @@ int main(int argc, char** argv) {
     while (!g_stop_event.load(std::memory_order_relaxed)) {
         std::this_thread::sleep_for(std::chrono::seconds(Config::System::WATCHDOG_SLEEP_SEC));
 
-    #ifdef ENABLE_DEBUG_TOOLS
         uint64_t max_hw_latency = audio_hw.get_and_reset_max_cb_latency();
         system_logger->info("\033[1;32m[WATCHDOG] Max HW Latency: " + std::to_string(max_hw_latency) + " ns\033[0m");
-    #endif
 
         system_logger->info("[WATCHDOG] System OK | AI Q: " + std::to_string(g_ai_inference_queue.size()) + "/" + std::to_string(Config::AI::INFERENCE_QUEUE_SIZE) + 
                             " | Out Q: " + std::to_string(g_output_queue.size()) + "/" + std::to_string(Config::System::OUTPUT_QUEUE_SIZE));

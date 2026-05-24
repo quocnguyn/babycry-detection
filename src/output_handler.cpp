@@ -25,10 +25,10 @@ float getPerfCounterSec() {
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
 OutputThread::OutputThread(
     ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event,
-    const OutputConfig& config, std::shared_ptr<ILogger> logger
+    const OutputConfig& config, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler
 ) : output_queue_(output_queue), stop_event_(stop_event),
 	log_file_(config.log_file), enable_filtering_(config.enable_filtering), 
-	enable_sliding_window_(config.enable_sliding_window), logger_(logger) 
+	enable_sliding_window_(config.enable_sliding_window), logger_(logger), profiler_(profiler)
 {
     
     std::ofstream file(log_file_, std::ios::out);
@@ -79,9 +79,13 @@ void OutputThread::run() {
         
         // =================================================================
 
+        // Calculate E2E latency in milliseconds
+        // Use current time in milliseconds for precision (avoid float precision loss with epoch seconds)
+        auto now = std::chrono::system_clock::now();
+        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
         float e2e_latency = 0.0f;
-        if (res.capture_time > 0) {
-            e2e_latency = (current_time - res.capture_time) * 1000.0f;
+        if (res.capture_time_ms > 0) {
+            e2e_latency = static_cast<float>(now_ms - static_cast<long long>(res.capture_time_ms));
         }
 
         if (file.is_open()) {
@@ -92,17 +96,28 @@ void OutputThread::run() {
                  << smoothed_prob << ","      // Xác suất sau khi đi qua EMA
                  << res.diagnosis << ","
                  << std::setprecision(2)
-                 << res.audio_time_ms << ","
-                 << res.mfcc_time_ms << ","
+                 << res.dsp_latency_ms << ","
+                 << res.mfcc_latency_ms << ","
                  << res.infer_time_ms << ","
                  << e2e_latency << "\n";
             file.flush();
         }
 
+        // Log profiler data to profiler.csv with all latencies
+        if (profiler_) {
+            profiler_->log_profiler_data(
+                res.audio_capture_time_ms,
+                res.dsp_latency_ms,
+                res.mfcc_latency_ms,
+                res.infer_time_ms,
+                e2e_latency
+            );
+        }
+
         // --- ALERT LOGIC ---
-        if (!enable_sliding_window_ && res.status == "Crying") {
-            logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
-			return;
+        if (enable_sliding_window_ && res.status == "Crying") {
+            logger_->alert("[ALERT] Continuous crying detected! Please check your baby.");
+			continue;
         }
 		
 		if (res.status == "Crying") {
@@ -114,7 +129,7 @@ void OutputThread::run() {
 		}
 
 		if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
-			logger_->warn("[ALERT] Continuous crying detected! Please check your baby.");
+			logger_->alert("[ALERT] Continuous crying detected! Please check your baby.");
 			cry_timestamps.clear();
 		}
     }

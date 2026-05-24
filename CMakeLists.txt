@@ -14,21 +14,10 @@ set(FLATBUFFERS_INTERNAL_LIB "${LITERT_BUILD_DIR}/_deps/flatbuffers-build/libfla
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -Wall -Wextra -ffast-math -mcpu=cortex-a76")
 
 # =========================================================
-# OPTION: BẬT/TẮT PROFILER VÀ LOGGER (Mặc định: OFF - Production)
+# LOGGING AND PROFILER: Always enabled (Header-only implementations)
 # =========================================================
-option(ENABLE_DEBUG_TOOLS "Bat Asynchronous Logger va System Profiler" OFF)
-
-if(ENABLE_DEBUG_TOOLS)
-    message(STATUS "Build Mode: DEBUG (Co Async Logger & Profiler)")
-    add_compile_definitions(ENABLE_DEBUG_TOOLS)
-    set(DEBUG_SOURCES 
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/logging/debug_tools.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/logging/diagnostics.hpp
-    )
-else()
-    message(STATUS "Build Mode: PRODUCTION (Zero-overhead, Khong Logger/Profiler)")
-    set(DEBUG_SOURCES "")
-endif()
+message(STATUS "Build Mode: PRODUCTION with Always-On Logging")
+set(DEBUG_SOURCES "")  # Header-only, no source files needed
 # =========================================================
 
 file(GLOB_RECURSE TFLITE_DEP_LIBS "${LITERT_BUILD_DIR}/_deps/*.a")

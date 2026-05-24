@@ -23,7 +23,7 @@ AudioCaptureThread::AudioCaptureThread(std::atomic<bool>& stop_event, int device
       logger_(std::move(logger)), profiler_(std::move(profiler)) 
 {
     PaError err = Pa_Initialize();
-    if (err != paNoError && logger_ && logger_->is_enabled()) {
+    if (err != paNoError && logger_) {
         logger_->error("PortAudio error: " + std::string(Pa_GetErrorText(err)));
     }
 }
@@ -62,15 +62,12 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
     if (in != nullptr) {
 		AudioChunk chunk;
         chunk.size = framesPerBuffer;
-#ifdef ENABLE_DEBUG_TOOLS
         // 1. Bắt đầu đo giờ
         auto start_cb = std::chrono::high_resolution_clock::now();
-#endif
 		// Copy toàn bộ dữ liệu từ Mic vào struct bằng lệnh cấp thấp
         std::memcpy(chunk.data, in, framesPerBuffer * sizeof(float));
 
 		self->lockfree_buffer_.try_enqueue(chunk);
-#ifdef ENABLE_DEBUG_TOOLS
         // 2. Kết thúc đo giờ
         auto end_cb = std::chrono::high_resolution_clock::now();
         uint64_t duration = std::chrono::duration_cast<std::chrono::nanoseconds>(end_cb - start_cb).count();
@@ -83,7 +80,6 @@ int AudioCaptureThread::paCallback(const void* inputBuffer,
                 break;
             }
         }
-#endif
     }
 
     return paContinue;

@@ -8,10 +8,11 @@
 #include <deque>
 
 struct OutputData {
-    float audio_time_ms;
-    float mfcc_time_ms;
-    float infer_time_ms;
-    float capture_time;
+    float audio_capture_time_ms;  // Time to capture audio from microphone
+    float dsp_latency_ms;         // DSP processing latency
+    float mfcc_latency_ms;        // MFCC extraction latency
+    float infer_time_ms;          // AI Inference latency
+    double capture_time_ms;       // Capture timestamp in milliseconds (high precision)
     std::string status;
     float prob;
     std::string diagnosis;
@@ -35,6 +36,7 @@ private:
     int sample_count = 0;
     std::deque<float> cry_timestamps;
     std::shared_ptr<ILogger> logger_;
+    std::shared_ptr<IProfiler> profiler_;
 
     // --- CƠ CHẾ LỌC NHIỄU (DECOUPLED) ---
     bool enable_filtering_; // Cờ bật/tắt Hysteresis & EMA
@@ -50,7 +52,8 @@ public:
         ThreadSafeQueue<OutputData>& output_queue,
         std::atomic<bool>& stop_event,
 		const OutputConfig& config,
-        std::shared_ptr<ILogger> logger
+        std::shared_ptr<ILogger> logger,
+        std::shared_ptr<IProfiler> profiler
     );
     void start();
     void join();
