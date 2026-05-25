@@ -40,7 +40,7 @@ inline double get_now_ms() {
     return std::chrono::duration<double, std::milli>(now.time_since_epoch()).count();
 }
 
-void signal_handler(int signum) {
+void signal_handler([[maybe_unused]] int signum) {
     g_stop_event.store(true, std::memory_order_relaxed);
 }
 
@@ -212,9 +212,9 @@ int main(int argc, char** argv) {
 
         char queuebuf[512];
         snprintf(queuebuf, sizeof(queuebuf),
-                 "[WATCHDOG] System OK | AI Q: %u/%u | Out Q: %u/%u",
-                 g_ai_inference_queue.size(), Config::AI::INFERENCE_QUEUE_SIZE,
-                 g_output_queue.size(), Config::System::OUTPUT_QUEUE_SIZE);
+             "[WATCHDOG] System OK | AI Q: %zu/%u | Out Q: %zu/%u",
+             g_ai_inference_queue.size(), Config::AI::INFERENCE_QUEUE_SIZE,
+             g_output_queue.size(), Config::System::OUTPUT_QUEUE_SIZE);
         system_logger->info(queuebuf);
     }
 

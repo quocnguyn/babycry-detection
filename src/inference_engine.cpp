@@ -133,11 +133,11 @@ InferenceEngine::InferenceEngine(InferenceEngine&& other) noexcept
       interpreter(std::move(other.interpreter)),
       xnnpack_delegate(other.xnnpack_delegate),
       ready(other.ready),
+      logger_(std::move(other.logger_)),
       cached_input_elements(other.cached_input_elements),
       cached_input_inv_scale(other.cached_input_inv_scale),
       cached_input_zero_point(other.cached_input_zero_point),
       cached_output_configs(std::move(other.cached_output_configs)),
-      logger_(std::move(other.logger_)),
 	  cached_results(std::move(other.cached_results)) {
     // Ngắt kết nối delegate ở object cũ để tránh double-free
     other.xnnpack_delegate = nullptr;

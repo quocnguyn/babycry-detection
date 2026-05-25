@@ -1,5 +1,6 @@
 #include "output_handler.hpp"
 #include "config.hpp"
+#include "logging/log_utils.hpp"
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -8,29 +9,10 @@
 
 // --- HELPER FUNCTIONS ---
 
-inline static std::string getFormattedTimestamp() {
-    auto now = std::chrono::system_clock::now();
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
-    auto timer = std::chrono::system_clock::to_time_t(now);
-    std::tm bt = *std::localtime(&timer);
-
-    std::ostringstream oss;
-    oss << std::put_time(&bt, "%H:%M:%S") << '.' << std::setfill('0') << std::setw(3) << ms.count();
-    return oss.str();
-}
-
 inline static float getPerfCounterSec() {
     auto now = std::chrono::high_resolution_clock::now();
     auto duration = now.time_since_epoch();
     return std::chrono::duration<float>(duration).count();
-}
-
-inline static void write_to_file(std::ofstream& file, const char message[256], int& write_count, int flush_interval) {
-	if (not file.is_open()) return;
-	file << message;
-	if (++write_count < flush_interval) return;
-	file.flush();
-	write_count = 0;
 }
 
 // ------------------------
@@ -40,8 +22,8 @@ OutputThread::OutputThread(
     ThreadSafeQueue<OutputData>& output_queue, std::atomic<bool>& stop_event,
     const OutputConfig& config, std::shared_ptr<ILogger> logger, std::shared_ptr<IProfiler> profiler
 ) : output_queue_(output_queue), stop_event_(stop_event),
-	log_file_(config.log_file), enable_filtering_(config.enable_filtering), 
-	enable_sliding_window_(config.enable_sliding_window), logger_(logger), profiler_(profiler)
+    log_file_(config.log_file), logger_(logger), profiler_(profiler),
+    enable_filtering_(config.enable_filtering), enable_sliding_window_(config.enable_sliding_window)
 {
     
     std::ofstream file(log_file_, std::ios::out);
@@ -99,13 +81,13 @@ void OutputThread::run() {
         float e2e_latency = std::chrono::duration<float, std::milli>(now - res.capture_timestamp).count();
 
 		char logbuf[256];
-		snprintf(logbuf, sizeof(logbuf), "%s,%s,%.6f,%.6f\n",
-		         getFormattedTimestamp().c_str(),
+        snprintf(logbuf, sizeof(logbuf), "%s,%s,%.6f,%.6f\n",
+                 logging::utils::get_formatted_timestamp().c_str(),
 				 res.status.c_str(),
 				 res.prob,
 				 smoothed_prob);
 		
-		write_to_file(file, logbuf, write_count_, FLUSH_INTERVAL);
+        logging::utils::write_to_file(file, logbuf, write_count_, FLUSH_INTERVAL);
 
         // Log profiler data to profiler.csv with all latencies
         if (profiler_) {
@@ -119,8 +101,8 @@ void OutputThread::run() {
         }
 
         // --- ALERT LOGIC ---
-        if (enable_sliding_window_ && res.status == "Crying") {
-            logger_->alert("[ALERT] Continuous crying detected! Please check your baby.");
+        if (not enable_sliding_window_ && res.status == "Crying") {
+            logger_->alert("Continuous crying detected! Please check your baby.");
 			continue;
         }
 		
@@ -133,7 +115,7 @@ void OutputThread::run() {
 		}
 
 		if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
-			logger_->alert("[ALERT] Continuous crying detected! Please check your baby.");
+			logger_->alert("Continuous crying detected! Please check your baby.");
 			cry_timestamps.clear();
 		}
     }

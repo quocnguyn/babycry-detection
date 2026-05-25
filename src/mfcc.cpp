@@ -236,8 +236,8 @@ const float* FeatureWindow::get_normalized_tensor() {
 
 MFCCPreprocessor::MFCCPreprocessor(const InitParameters& params, 
                                  std::shared_ptr<ILogger> logger)
-    : n_fft(params.fft), hop_length(params.hop), 
-      n_mels(params.mels), n_mfcc(params.mfcc), logger_(std::move(logger))
+        : logger_(std::move(logger)), n_fft(params.fft), hop_length(params.hop),
+            n_mels(params.mels), n_mfcc(params.mfcc)
 {
     num_fft_bins = n_fft / 2 + 1;
     

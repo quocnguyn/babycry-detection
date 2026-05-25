@@ -15,7 +15,7 @@ void AudioStreamAdapter::setTraceCallback(TraceCallback callback) {
     on_trace_ready_ = std::move(callback);
 }
 
-void AudioStreamAdapter::process_single_hop(const float* chunk_ptr, const AudioData& data, size_t local_process_idx) {
+void AudioStreamAdapter::process_single_hop(const float* chunk_ptr, const AudioData& data) {
     profiler_->start_task("MFCC_Extract");
     const std::vector<float>* frame_mfcc = mfcc_extractor_.extract_features(chunk_ptr, Config::MFCC::TARGET_HOP);
     double current_mfcc_latency = profiler_->end_task("MFCC_Extract");
@@ -76,15 +76,12 @@ void AudioStreamAdapter::process(const AudioData& data) {
     }
 
     std::memcpy(sliding_buffer_.data() + adapter_write_pos_, data.audio, new_data_size * sizeof(float));
-    adapter_write_pos_ += new_data_size;
-    
-    size_t local_process_idx = 0; 
+    adapter_write_pos_ += new_data_size; 
 
     // 2. Trượt qua các nhịp
     while (adapter_write_pos_ - adapter_read_pos_ >= Config::MFCC::TARGET_HOP) {
-        process_single_hop(sliding_buffer_.data() + adapter_read_pos_, data, local_process_idx);
+        process_single_hop(sliding_buffer_.data() + adapter_read_pos_, data);
         
-        adapter_read_pos_ += Config::MFCC::TARGET_HOP;    
-        local_process_idx += Config::MFCC::TARGET_HOP;   
+        adapter_read_pos_ += Config::MFCC::TARGET_HOP;      
     }
 }

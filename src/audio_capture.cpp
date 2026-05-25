@@ -154,7 +154,7 @@ void AudioCaptureThread::run() {
     
     std::vector<std::shared_ptr<AudioProcessor>> procs;
     procs.push_back(std::make_shared<BandPassFilterProcessor>());
-    // procs.push_back(std::make_shared<ZCRGateProcessor>(0.05)); 
+    procs.push_back(std::make_shared<ZCRGateProcessor>(Config::NoiseReduction::ZCR_MIN_THRESHOLD)); 
     procs.push_back(std::make_shared<AutoGainControlProcessor>());
     AudioPipelineProcessor dsp_pipeline(procs);
 

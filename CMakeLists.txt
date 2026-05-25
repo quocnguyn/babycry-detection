@@ -4,7 +4,7 @@ set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
 set(CMAKE_CXX_STANDARD 17)
 
-project(Cry_Detection_System LANGUAGES CXX)
+project(Cry_Detection_System LANGUAGES C CXX)
 
 set(LITERT_SOURCE_DIR "/home/admin/LiteRT-2.1.3")
 set(LITERT_BUILD_DIR "/home/admin/tflite_build")
@@ -27,35 +27,39 @@ file(GLOB_RECURSE TFLITE_KLEIDIAI_LIBS "${LITERT_BUILD_DIR}/*kleidiai*.a")
 add_library(perf_flags INTERFACE)
 target_compile_options(perf_flags INTERFACE -g -fno-omit-frame-pointer)
 
-set_source_files_properties(
-    ${CMAKE_CURRENT_SOURCE_DIR}/deps/kissfft/kiss_fft.c
+# Dependency library: kissfft (built as C, warnings suppressed)
+add_library(kissfft STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/deps/kissfft/kiss_fftr.c
-    PROPERTIES LANGUAGE CXX
+    ${CMAKE_CURRENT_SOURCE_DIR}/deps/kissfft/kiss_fft.c
 )
-
-# Thêm include dirs
-include_directories(
-    ${LITERT_SOURCE_DIR}
-    ${LITERT_BUILD_DIR}
-    ${FLATBUFFERS_INTERNAL_INCLUDE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/deps
-)
+target_compile_options(kissfft PRIVATE -w)
+target_include_directories(kissfft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps)
 
 # TARGET CHÍNH
 add_executable(main_app
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mfcc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/audio_preprocessors.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/deps/kissfft/kiss_fftr.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/deps/kissfft/kiss_fft.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/audio_capture.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/output_handler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inference_engine.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/audio_stream_adapter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/logging/async_logger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/logging/async_profiler.cpp
-    ${DEBUG_SOURCES} # <-- Chèn các file debug vào đây nếu được bật
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/logging/log_utils.hpp
+    ${DEBUG_SOURCES}
+)
+
+target_include_directories(main_app
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_include_directories(main_app SYSTEM PRIVATE
+    ${LITERT_SOURCE_DIR}
+    ${LITERT_BUILD_DIR}
+    ${FLATBUFFERS_INTERNAL_INCLUDE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/deps
 )
 
 target_link_libraries(main_app
@@ -71,6 +75,7 @@ target_link_libraries(main_app
     -mtune=cortex-a76
     -ftree-vectorize
     perf_flags
+    kissfft
     pthread
     portaudio
     dl

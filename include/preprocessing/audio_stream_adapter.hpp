@@ -48,5 +48,5 @@ private:
     bool is_first_inference_ = true;
 
     // Hàm con xử lý từng nhịp (Khử Arrow Anti-pattern)
-    void process_single_hop(const float* chunk_ptr, const AudioData& data, size_t local_process_idx);
+    void process_single_hop(const float* chunk_ptr, const AudioData& data);
 };

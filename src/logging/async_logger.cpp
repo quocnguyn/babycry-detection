@@ -1,17 +1,6 @@
 #include "logging/async_logger.hpp"
+#include "logging/log_utils.hpp"
 #include <utility>
-
-// --- HELPER FUNCTIONS ---
-
-inline static void write_to_file(std::ofstream& file, const std::string& message, int& write_count, int flush_interval) {
-	if (not file.is_open()) return;
-	file << message;
-	if (++write_count < flush_interval) return;
-	file.flush();
-	write_count = 0;
-}
-
-// ------------------------
 
 void AsyncLogger::process_logs() {
     while (is_running_.load(std::memory_order_relaxed) || log_queue_.size() > 0) {
@@ -20,12 +9,15 @@ void AsyncLogger::process_logs() {
 		
 		std::lock_guard<std::mutex> lock(output_mutex_);
 		
-		char formatted_buf[256];
-		snprintf(formatted_buf, sizeof(formatted_buf), "[%s] %s\n", msg_opt->level, msg_opt->message);
+        char formatted_buf[512];
+        snprintf(formatted_buf, sizeof(formatted_buf), "[%s] [%s] %s\n",
+                 logging::utils::get_formatted_timestamp().c_str(),
+                 msg_opt->level,
+                 msg_opt->message);
 		std::string formatted(formatted_buf);
 		
 		// Write to file with smart buffering
-		write_to_file(log_file_, formatted, log_write_count_, LOG_FLUSH_INTERVAL);
+        logging::utils::write_to_file(log_file_, formatted, log_write_count_, LOG_FLUSH_INTERVAL);
 		
 		// Route to appropriate output stream based on level
 		std::string level(msg_opt->level);

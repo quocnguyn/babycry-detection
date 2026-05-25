@@ -1,18 +1,7 @@
 #include "logging/async_profiler.hpp"
+#include "logging/log_utils.hpp"
 #include <utility>
 #include <ctime>
-
-// --- HELPER FUNCTIONS ---
-
-inline static void write_to_file(std::ofstream& file, const char message[512], int& write_count, int flush_interval) {
-	if (not file.is_open()) return;
-	file << message;
-	if (++write_count < flush_interval) return;
-	file.flush();
-	write_count = 0;
-}
-
-// ------------------------
 
 double AsyncProfiler::get_temperature() {
     std::ifstream file("/sys/class/thermal/thermal_zone0/temp");
@@ -34,14 +23,7 @@ double AsyncProfiler::get_now_ms() {
 }
 
 std::string AsyncProfiler::get_formatted_timestamp() {
-    auto now = std::chrono::system_clock::now();
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
-    auto timer = std::chrono::system_clock::to_time_t(now);
-    std::tm bt = *std::localtime(&timer);
-
-    std::ostringstream oss;
-    oss << std::put_time(&bt, "%H:%M:%S") << '.' << std::setfill('0') << std::setw(3) << ms.count();
-    return oss.str();
+    return logging::utils::get_formatted_timestamp();
 }
 
 void AsyncProfiler::hardware_monitor_loop() {
@@ -94,5 +76,5 @@ void AsyncProfiler::log_profiler_data(float audio_latency_ms, float dsp_latency_
 			 audio_latency_ms, dsp_latency_ms, mfcc_latency_ms, ai_latency_ms, e2e_latency_ms,
 			 get_ram_usage_mb(), get_temperature());
 
-	write_to_file(hw_log_file_, logbuf, profiler_write_count_, PROFILER_FLUSH_INTERVAL);
+    logging::utils::write_to_file(hw_log_file_, logbuf, profiler_write_count_, PROFILER_FLUSH_INTERVAL);
 }
