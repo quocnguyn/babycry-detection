@@ -82,9 +82,9 @@ namespace Config {
     // ==========================================
 	struct Output {
 		static constexpr float ALPHA_SMOOTH = 0.5f;
-		static constexpr float THRESHOLD_TRIGGER = 0.5f;
+		static constexpr float THRESHOLD_TRIGGER = 0.52f;
 		static constexpr float THRESHOLD_RELEASE = 0.3f;
-		static constexpr float RAW_PROB_THRESHOLD = 0.5f;
+		static constexpr float RAW_PROB_THRESHOLD = 0.52f;
 
 		static constexpr uint32_t TIME_WINDOW_SEC = 4; 
 		static constexpr uint8_t MIN_FRAMES_ALERT = 3; 

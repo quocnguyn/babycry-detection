@@ -32,7 +32,7 @@ private:
     std::thread thread_;
     
     std::vector<float> audio_latencies, mfcc_latencies, infer_latencies, e2e_latencies;
-    std::deque<float> cry_timestamps;
+    std::deque<std::chrono::steady_clock::time_point> cry_timestamps;
     std::shared_ptr<ILogger> logger_;
     std::shared_ptr<IProfiler> profiler_;
 

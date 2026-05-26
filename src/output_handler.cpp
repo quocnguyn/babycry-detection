@@ -7,14 +7,6 @@
 #include <chrono>
 #include <cstdio>
 
-// --- HELPER FUNCTIONS ---
-
-inline static float getPerfCounterSec() {
-    auto now = std::chrono::high_resolution_clock::now();
-    auto duration = now.time_since_epoch();
-    return std::chrono::duration<float>(duration).count();
-}
-
 // ------------------------
 
 // Cập nhật Constructor nhận thêm cờ enable_filtering và enable_alerts
@@ -58,7 +50,6 @@ void OutputThread::run() {
         if (not opt_res.has_value()) continue;
 
         OutputData res = opt_res.value();
-        float current_time = getPerfCounterSec();
 
         // =================================================================
         // LOGIC QUYẾT ĐỊNH TRẠNG THÁI KHÓC/NÍN (DECOUPLED)
@@ -106,13 +97,14 @@ void OutputThread::run() {
 			continue;
         }
 		
-		if (res.status == "Crying") {
-			cry_timestamps.push_back(current_time);
-		}
+        if (res.status == "Crying") {
+            cry_timestamps.push_back(now);
+        }
 
-		while (not cry_timestamps.empty() && (current_time - cry_timestamps.front() > Config::Output::TIME_WINDOW_SEC)) {
-			cry_timestamps.pop_front();
-		}
+        while (not cry_timestamps.empty() &&
+               (now - cry_timestamps.front() > std::chrono::seconds(Config::Output::TIME_WINDOW_SEC))) {
+            cry_timestamps.pop_front();
+        }
 
 		if (cry_timestamps.size() >= Config::Output::MIN_FRAMES_ALERT) {
 			logger_->alert("Continuous crying detected! Please check your baby.");

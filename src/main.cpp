@@ -165,7 +165,7 @@ int main(int argc, char** argv) {
 	OutputConfig out_cfg;
 	out_cfg.log_file = "crying_log.csv";
 	out_cfg.enable_filtering = true;
-	out_cfg.enable_sliding_window = false;
+	out_cfg.enable_sliding_window = true;
     // 3. KHỞI TẠO OUTPUT & AI
     OutputThread output_module(g_output_queue, g_stop_event, out_cfg, system_logger, system_profiler);
     output_module.start();
